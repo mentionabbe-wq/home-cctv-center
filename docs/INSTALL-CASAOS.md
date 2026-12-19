@@ -38,10 +38,14 @@ menyiapkan kamera).
 Buka PowerShell di laptop:
 
 ```powershell
-git -C "C:\Users\diana\OneDrive\OneDrive 1\Documents\Cloude Project\home-cctv-center" archive --format=tar.gz --prefix=home-cctv-center/ -o "$HOME\Desktop\home-cctv-center.tar.gz" HEAD
+$desk = [Environment]::GetFolderPath("Desktop")
+git -C "C:\Users\diana\OneDrive\OneDrive 1\Documents\Cloude Project\home-cctv-center" archive --format=tar.gz --prefix=home-cctv-center/ -o "$desk\home-cctv-center.tar.gz" HEAD
+explorer.exe /select,"$desk\home-cctv-center.tar.gz"
 ```
 
-✔ Berhasil bila: file `home-cctv-center.tar.gz` (kecil, ratusan KB) ada di Desktop.
+✔ Berhasil bila: Explorer terbuka dengan `home-cctv-center.tar.gz` (±160 KB)
+terpilih di Desktop. Di laptop ini Desktop ada di OneDrive:
+`C:\Users\diana\OneDrive\OneDrive 1\Desktop`.
 
 ---
 
@@ -51,7 +55,7 @@ Ganti `192.168.1.10` dengan IP server dan `casaos` dengan username Linux
 server (yang dipakai saat memasang CasaOS):
 
 ```powershell
-scp "$HOME\Desktop\home-cctv-center.tar.gz" casaos@192.168.1.10:~/
+scp "$([Environment]::GetFolderPath('Desktop'))\home-cctv-center.tar.gz" casaos@192.168.1.10:~/
 ssh casaos@192.168.1.10
 ```
 
@@ -71,6 +75,24 @@ sudah menyertakan Docker; bila perintah ini gagal, laporkan pesannya.
 > Folder kode (`/opt/home-cctv-center`) TERPISAH dari folder data
 > (`/DATA/AppData/home-cctv-center`) dan rekaman (HDD). Mengganti/menimpa kode
 > saat update tidak menyentuh data kamera maupun rekaman.
+
+---
+
+### Alternatif: upload lewat Files CasaOS (tanpa scp)
+
+1. Browser → dashboard CasaOS → **Files** → `DATA` → `Downloads` → **Upload**
+   → pilih `home-cctv-center.tar.gz` dari Desktop. Jangan diekstrak di Files.
+2. Buka terminal (SSH, atau terminal web CasaOS bila versi Anda punya), lalu:
+
+   ```bash
+   sudo tar xzf /DATA/Downloads/home-cctv-center.tar.gz -C /opt
+   cd /opt/home-cctv-center
+   docker compose version
+   ```
+
+Selalu upload file **.tar.gz**, jangan folder proyek dari OneDrive: folder itu
+berisi ±330 MB file pengembangan dan upload lewat browser bisa merusak izin
+eksekusi skrip `.sh`.
 
 ---
 
