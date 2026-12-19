@@ -1,18 +1,145 @@
-"""Autentikasi.
+"""Autentikasi: login, logout, profil, ganti password, dan verifikasi stream.
 
-Fase 1: hanya endpoint verifikasi yang dipakai nginx (`auth_request`) untuk
-menjaga proxy live stream /live/. Login & sesi dibangun di Fase 2; sampai
-saat itu endpoint ini SELALU menolak (deny-by-default), sehingga stream
-kamera tidak pernah bisa dibuka tanpa login.
+Sesi = cookie HttpOnly + SameSite=Strict berisi token acak; DB hanya menyimpan
+hash token. /verify dipanggil nginx (auth_request) untuk setiap koneksi live
+stream: harus login DAN nama stream (?src=) milik kamera aktif.
 """
 
 from __future__ import annotations
 
-from fastapi import APIRouter, Response, status
+import sqlite3
+from urllib.parse import parse_qs, urlsplit
+
+from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
+
+from app.core import database
+from app.core.config import Settings
+from app.core.deps import (
+    SESSION_COOKIE,
+    client_ip,
+    csrf_protect,
+    current_user_allow_password_change,
+    get_db,
+    get_settings_dep,
+)
+from app.core.security import password_problems, verify_password
+from app.models.auth import ChangePasswordRequest, LoginRequest, MeOut
+from app.services import audit
+from app.services import auth as auth_service
+from app.services import cameras as camera_service
+from app.services.auth import CurrentUser, LoginError
 
 router = APIRouter(prefix="/api/auth", tags=["auth"])
 
 
-@router.get("/verify", status_code=status.HTTP_401_UNAUTHORIZED)
-async def verify_stream_access() -> Response:
-    return Response(status_code=status.HTTP_401_UNAUTHORIZED)
+def _set_cookie(response: Response, token: str, settings: Settings) -> None:
+    response.set_cookie(
+        SESSION_COOKIE,
+        token,
+        max_age=settings.session_ttl_minutes * 60,
+        httponly=True,
+        secure=settings.cookie_secure,
+        samesite="strict",
+        path="/",
+    )
+
+
+@router.post("/login", response_model=MeOut, dependencies=[Depends(csrf_protect)])
+def login(
+    body: LoginRequest,
+    request: Request,
+    response: Response,
+    conn: sqlite3.Connection = Depends(get_db),
+    settings: Settings = Depends(get_settings_dep),
+) -> MeOut:
+    ip = client_ip(request)
+    try:
+        row = auth_service.authenticate(conn, body.username, body.password)
+    except LoginError as exc:
+        audit.record(conn, "auth.login", username=body.username[:64], ip=ip, success=False,
+                     detail={"reason": "locked" if exc.locked else "invalid"})
+        raise HTTPException(
+            status.HTTP_423_LOCKED if exc.locked else status.HTTP_401_UNAUTHORIZED, str(exc)
+        ) from None
+
+    token = auth_service.create_session(
+        conn, row["id"], settings.session_ttl_minutes, ip, request.headers.get("user-agent")
+    )
+    _set_cookie(response, token, settings)
+    audit.record(conn, "auth.login", user_id=row["id"], username=row["username"], ip=ip)
+    return MeOut(
+        id=row["id"],
+        username=row["username"],
+        role=row["role"],
+        must_change_password=bool(row["must_change_password"]),
+    )
+
+
+@router.post("/logout", status_code=status.HTTP_204_NO_CONTENT,
+             dependencies=[Depends(csrf_protect)])
+def logout(
+    request: Request,
+    response: Response,
+    user: CurrentUser = Depends(current_user_allow_password_change),
+    conn: sqlite3.Connection = Depends(get_db),
+) -> Response:
+    auth_service.revoke_session(conn, user.session_hash)
+    audit.record(conn, "auth.logout", user_id=user.id, username=user.username, ip=client_ip(request))
+    resp = Response(status_code=status.HTTP_204_NO_CONTENT)
+    resp.delete_cookie(SESSION_COOKIE, path="/")
+    return resp
+
+
+@router.get("/me", response_model=MeOut)
+def me(user: CurrentUser = Depends(current_user_allow_password_change)) -> MeOut:
+    return MeOut(id=user.id, username=user.username, role=user.role,
+                 must_change_password=user.must_change_password)
+
+
+@router.post("/change-password", status_code=status.HTTP_204_NO_CONTENT,
+             dependencies=[Depends(csrf_protect)])
+def change_password(
+    body: ChangePasswordRequest,
+    request: Request,
+    user: CurrentUser = Depends(current_user_allow_password_change),
+    conn: sqlite3.Connection = Depends(get_db),
+) -> Response:
+    row = conn.execute("SELECT password_hash FROM users WHERE id = ?", (user.id,)).fetchone()
+    ip = client_ip(request)
+    if row is None or not verify_password(row["password_hash"], body.current_password):
+        audit.record(conn, "auth.password_change", user_id=user.id, username=user.username,
+                     ip=ip, success=False)
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "Password lama salah")
+    if body.new_password == body.current_password:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "Password baru harus berbeda")
+    problems = password_problems(body.new_password, user.username)
+    if problems:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY,
+                            "Password baru " + ", ".join(problems))
+    with database.transaction(conn):
+        auth_service.change_password(conn, user.id, body.new_password)
+        # Sesi lain (perangkat lain) dicabut; sesi ini tetap.
+        auth_service.revoke_user_sessions(conn, user.id, except_hash=user.session_hash)
+    audit.record(conn, "auth.password_change", user_id=user.id, username=user.username, ip=ip)
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+@router.get("/verify", status_code=status.HTTP_204_NO_CONTENT)
+def verify_stream_access(
+    request: Request,
+    conn: sqlite3.Connection = Depends(get_db),
+    settings: Settings = Depends(get_settings_dep),
+) -> Response:
+    """Dipanggil nginx untuk /live/(mse|webrtc)/api/ws?src=<stream>."""
+    user = auth_service.resolve_session(
+        conn, request.cookies.get(SESSION_COOKIE, ""), settings.session_ttl_minutes
+    )
+    if user is None or user.must_change_password:
+        return Response(status_code=status.HTTP_401_UNAUTHORIZED)
+
+    original = request.headers.get("x-original-uri", "")
+    query = parse_qs(urlsplit(original).query)
+    sources = query.get("src", [])
+    if len(sources) != 1 or sources[0] not in camera_service.active_stream_names(conn):
+        return Response(status_code=status.HTTP_403_FORBIDDEN)
+    return Response(status_code=status.HTTP_204_NO_CONTENT)

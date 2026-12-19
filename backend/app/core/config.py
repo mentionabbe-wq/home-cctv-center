@@ -37,6 +37,8 @@ class Settings(BaseSettings):
     migrations_dir: Path = Path("/app/database/migrations")
     frigate_url: str = "http://frigate:5000"
     frigate_config_path: Path = Path("/frigate-config/config.yml")
+    # Restream RTSP go2rtc di dalam Frigate (hanya jaringan Docker internal).
+    frigate_rtsp_url: str = "rtsp://frigate:8554"
     recordings_path: Path = Path("/recordings")
     backup_dir: Path = Path("/backups")
 

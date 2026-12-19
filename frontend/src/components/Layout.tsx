@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
-import { NavLink, Outlet, useLocation } from "react-router";
+import { Link, NavLink, Outlet, useLocation } from "react-router";
+import { useAuth } from "../hooks/useAuth";
 import { Icon } from "./Icon";
 import { NAV_ITEMS } from "./navigation";
 
@@ -31,7 +32,29 @@ function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
           <span>{item.label}</span>
         </NavLink>
       ))}
+      <UserBox />
     </nav>
+  );
+}
+
+const ROLE_LABEL = { admin: "Admin", operator: "Operator", viewer: "Penonton" } as const;
+
+function UserBox() {
+  const { user, logout } = useAuth();
+  if (!user) return null;
+  return (
+    <div className="mt-auto border-t border-line px-3 pb-[env(safe-area-inset-bottom)] pt-3">
+      <div className="text-sm font-medium text-white">{user.username}</div>
+      <div className="text-xs text-muted">{ROLE_LABEL[user.role]}</div>
+      <div className="mt-2 flex gap-3 text-xs">
+        <Link to="/change-password" className="text-primary hover:underline">
+          Ganti password
+        </Link>
+        <button onClick={() => void logout()} className="text-slate-300 hover:text-white">
+          Keluar
+        </button>
+      </div>
+    </div>
   );
 }
 

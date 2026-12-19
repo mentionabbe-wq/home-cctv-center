@@ -2,23 +2,39 @@
 
 from __future__ import annotations
 
+import asyncio
 import logging
 from contextlib import asynccontextmanager
-from typing import AsyncIterator
+from typing import Any, AsyncIterator, Callable
 
 from fastapi import FastAPI, Request
+from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 
-from app.api import auth, health
+from app.api import auth, cameras, health, system, users
 from app.core import database
 from app.core.config import APP_VERSION, Settings, get_settings
+from app.core.crypto import CredentialCipher
 from app.core.logging import setup_logging
+from app.services import auth as auth_service
 from app.services.frigate import FrigateClient
+from app.services.monitor import BackgroundTasks
+from app.services.probe import Go2rtcProbe, Prober
 
 log = logging.getLogger("app")
 
 
-def create_app(settings: Settings | None = None) -> FastAPI:
+def default_prober_factory(state: Any) -> Prober:
+    return Prober(go2rtc=Go2rtcProbe(state.frigate, state.settings.frigate_rtsp_url))
+
+
+def create_app(
+    settings: Settings | None = None,
+    *,
+    frigate: Any | None = None,
+    prober_factory: Callable[[Any], Prober] | None = None,
+    background: bool = True,
+) -> FastAPI:
     settings = settings or get_settings()
     setup_logging(settings.log_level)
 
@@ -27,13 +43,26 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         applied = database.migrate(settings.database_path, settings.migrations_dir)
         if applied:
             log.info("Migrasi diterapkan: %s", ", ".join(applied))
-        app.state.settings = settings
-        app.state.frigate = FrigateClient(settings.frigate_url)
+        with database.session(settings.database_path) as conn:
+            auth_service.bootstrap_admin(conn, settings.admin_username, settings.admin_password)
+
+        state = app.state
+        state.settings = settings
+        state.cipher = CredentialCipher(settings.credential_key)
+        state.frigate = frigate or FrigateClient(settings.frigate_url)
+        state.prober_factory = prober_factory or default_prober_factory
+        state.config_lock = asyncio.Lock()
+        state.probe_locks = {}
+        tasks = BackgroundTasks(state)
+        if background:
+            tasks.start()
         log.info("HOME CCTV CENTER %s siap", APP_VERSION)
         try:
             yield
         finally:
-            await app.state.frigate.close()
+            await tasks.stop()
+            if frigate is None:
+                await state.frigate.close()
 
     app = FastAPI(
         title="HOME CCTV CENTER API",
@@ -52,6 +81,18 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         response.headers.setdefault("Cache-Control", "no-store")
         return response
 
+    @app.exception_handler(RequestValidationError)
+    async def validation_error(request: Request, exc: RequestValidationError) -> JSONResponse:
+        # Ringkas & tanpa mengulang nilai input (bisa berisi password).
+        errors = [
+            {"field": ".".join(str(p) for p in e.get("loc", [])[1:]) or None,
+             "message": str(e.get("msg", "")).removeprefix("Value error, ")}
+            for e in exc.errors()
+        ]
+        return JSONResponse(status_code=422,
+                            content={"detail": errors[0]["message"] if errors else "Input tidak valid",
+                                     "errors": errors})
+
     @app.exception_handler(Exception)
     async def unhandled(request: Request, exc: Exception) -> JSONResponse:
         # Jangan pernah mengirim stack trace / detail internal ke klien.
@@ -60,4 +101,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     app.include_router(health.router)
     app.include_router(auth.router)
+    app.include_router(users.router)
+    app.include_router(cameras.router)
+    app.include_router(system.router)
     return app

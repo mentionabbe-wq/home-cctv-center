@@ -52,3 +52,36 @@ class FrigateClient:
         if not isinstance(data, dict):
             raise ValueError("Format /api/stats Frigate tidak dikenal")
         return data
+
+    async def save_config(self, yaml_text: str) -> tuple[int, str]:
+        """Kirim config ke Frigate: divalidasi Frigate, disimpan, lalu Frigate restart.
+
+        Mengembalikan (status HTTP, pesan). Pesan error Frigate diteruskan apa adanya
+        agar pengguna tahu bagian config mana yang ditolak.
+        """
+        resp = await self._client.post(
+            "/api/config/save",
+            params={"save_option": "restart"},
+            content=yaml_text.encode("utf-8"),
+            headers={"Content-Type": "text/plain"},
+            timeout=httpx.Timeout(30.0, connect=3.0),
+        )
+        try:
+            body = resp.json()
+            message = str(body.get("message", "")) if isinstance(body, dict) else resp.text
+        except ValueError:
+            message = resp.text
+        return resp.status_code, message[:500]
+
+    async def restart(self) -> None:
+        resp = await self._client.post("/api/restart", timeout=httpx.Timeout(15.0, connect=3.0))
+        resp.raise_for_status()
+
+    # go2rtc bawaan Frigate (diproksikan nginx Frigate di /api/go2rtc/).
+    async def go2rtc_add_stream(self, name: str, src: str) -> None:
+        resp = await self._client.put("/api/go2rtc/streams", params={"name": name, "src": src})
+        resp.raise_for_status()
+
+    async def go2rtc_delete_stream(self, name: str) -> None:
+        resp = await self._client.delete("/api/go2rtc/streams", params={"src": name})
+        resp.raise_for_status()

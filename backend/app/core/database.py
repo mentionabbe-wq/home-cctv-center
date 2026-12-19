@@ -23,7 +23,9 @@ _MIGRATION_RE = re.compile(r"^(\d{4})_[a-z0-9_]+\.sql$")
 
 
 def connect(db_path: Path) -> sqlite3.Connection:
-    conn = sqlite3.connect(db_path, timeout=15, isolation_level=None)
+    # check_same_thread=False: satu koneksi per request, dipakai berurutan oleh
+    # dependency (threadpool) lalu endpoint async (event loop) — tidak paralel.
+    conn = sqlite3.connect(db_path, timeout=15, isolation_level=None, check_same_thread=False)
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA journal_mode = WAL")
     conn.execute("PRAGMA synchronous = NORMAL")
@@ -39,6 +41,19 @@ def session(db_path: Path) -> Iterator[sqlite3.Connection]:
         yield conn
     finally:
         conn.close()
+
+
+@contextmanager
+def transaction(conn: sqlite3.Connection) -> Iterator[sqlite3.Connection]:
+    """Satu transaksi tulis (BEGIN IMMEDIATE): semua berhasil atau semua batal."""
+    conn.execute("BEGIN IMMEDIATE")
+    try:
+        yield conn
+    except BaseException:
+        conn.execute("ROLLBACK")
+        raise
+    else:
+        conn.execute("COMMIT")
 
 
 def list_migrations(migrations_dir: Path) -> list[tuple[str, Path]]:

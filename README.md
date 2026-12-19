@@ -6,9 +6,10 @@ kendaraan, hewan). Dibangun di atas **Frigate** (dengan **go2rtc** bawaan dan
 FFmpeg), backend **FastAPI**, dan frontend **React + TypeScript + Tailwind**.
 Akses jarak jauh hanya lewat **Tailscale**.
 
-> Status: **Fase 1** — struktur proyek, Docker Compose, Frigate/go2rtc,
-> backend & frontend dasar (health check + System Monitoring). Lihat
-> [Peta jalan](#peta-jalan).
+> Status: **Fase 2** — backend lengkap: login & RBAC, API kamera dengan uji
+> kompatibilitas (RTSP/ONVIF/go2rtc), generator config Frigate, deteksi
+> kamera offline, audit log, backup. UI kelola kamera menyusul di Fase 3.
+> Lihat [Peta jalan](#peta-jalan).
 
 ## Arsitektur
 
@@ -131,7 +132,7 @@ Folder data mengikuti konvensi CasaOS: `/DATA/AppData/home-cctv-center`.
 |---|---|
 | Status | `docker compose ps` |
 | Log | `docker compose logs -f backend` / `docker logs -f cctv-frigate` |
-| Backup konfigurasi | `sudo scripts/backup.sh` |
+| Backup konfigurasi | `sudo scripts/backup.sh` (backend juga membuat backup otomatis tiap hari jam 03:00) |
 | Restore | `sudo scripts/restore.sh <file.tar.gz>` |
 | Update aman | `sudo scripts/update.sh` |
 | Restart | `docker compose restart` |
@@ -157,14 +158,50 @@ Folder data mengikuti konvensi CasaOS: `/DATA/AppData/home-cctv-center`.
 
 ## Keamanan
 
-- Login wajib, password di-hash (Argon2), sesi berbasis cookie HttpOnly, RBAC
-  (admin/operator/viewer), audit log — Fase 2.
+- Login wajib. Password di-hash **Argon2id**; akun terkunci 15 menit setelah 5
+  kali gagal (plus batas 10 percobaan/menit per IP di nginx). Password minimal
+  10 karakter; admin awal wajib ganti password saat login pertama.
+- Sesi: cookie `HttpOnly` + `SameSite=Strict` (+ `Secure` bila `COOKIE_SECURE=true`),
+  hanya hash token yang disimpan di DB, logout & ganti password mencabut sesi.
+- CSRF: request yang mengubah data wajib membawa header `X-Requested-With: cctv`;
+  backend tidak mengizinkan CORS.
+- RBAC: **admin** (semua, termasuk pengguna, audit log, backup), **operator**
+  (kelola & uji kamera), **viewer** (lihat saja).
+- Audit log untuk login, perubahan pengguna/kamera, uji kamera, backup, dan
+  kamera online/offline — tanpa password.
 - Live stream hanya via proxy nginx yang memverifikasi sesi ke backend untuk
   setiap koneksi; endpoint go2rtc yang memuat URL kamera tidak pernah di-proxy.
 - Tidak ada port kamera/RTSP/API internal yang dipublikasikan.
 - Akses jarak jauh: [docs/REMOTE-ACCESS.md](docs/REMOTE-ACCESS.md) (Tailscale).
 - Kamera: [docs/CAMERAS.md](docs/CAMERAS.md) — isolasi kamera di VLAN/SSID
   terpisah sangat disarankan.
+
+## Menambah kamera (wizard onboarding)
+
+UI wizard dibangun di Fase 3; API-nya sudah tersedia sekarang:
+
+| Langkah | Endpoint | Peran |
+|---|---|---|
+| 1. Daftarkan kamera (status `draft`) | `POST /api/cameras` | operator |
+| 2. Uji kompatibilitas | `POST /api/cameras/{id}/test` | operator |
+| 3. Aktifkan (ditulis ke Frigate) | `POST /api/cameras/{id}/activate` | operator |
+| Nonaktifkan / hapus | `POST /api/cameras/{id}/disable`, `DELETE /api/cameras/{id}` | operator |
+| Tulis ulang config Frigate | `POST /api/cameras/apply-config` | admin |
+
+- Uji kompatibilitas memeriksa port, ONVIF (mencari URL stream), lalu RTSP
+  dengan `ffprobe` (codec, resolusi, fps). Bila kamera menjawab 401, uji
+  langsung berhenti agar akun kamera tidak terkunci. Sumber `tapo`/`tuya`
+  diuji lewat stream sementara di go2rtc. Detail: [docs/CAMERAS.md](docs/CAMERAS.md).
+- Alamat kamera wajib **IP LAN** (bukan nama host / IP publik).
+- Mengubah IP/port/path/kredensial mengembalikan kamera ke `draft`: uji &
+  aktifkan ulang. Menghapus kamera tidak menghapus rekamannya (dibersihkan
+  Frigate sesuai retensi).
+- Saat diaktifkan, backend menulis `go2rtc.streams` + `cameras` ke config
+  Frigate lewat `POST /api/config/save` (Frigate memvalidasi dulu; bila
+  ditolak, aktivasi dibatalkan dan pesan Frigate ditampilkan). Config memuat
+  kredensial kamera dalam bentuk URL, karena itu file-nya ber-mode 600 dan
+  tidak pernah dikirim ke frontend.
+- Status online/offline kamera diperbarui tiap 15 detik dari statistik Frigate.
 
 ## Pengembangan lokal
 
@@ -199,8 +236,8 @@ docker-compose.yml, docker-compose.igpu.yml, .env.example
 | Fase | Isi | Status |
 |---|---|---|
 | 1 | Struktur, Docker Compose, Frigate + go2rtc, sistem berjalan | ✅ |
-| 2 | FastAPI: auth (login, sesi, RBAC, audit), API kamera, wizard onboarding & uji kompatibilitas, enkripsi kredensial, generator config Frigate | ⏳ |
-| 3 | Dashboard React: grid live 1/2/4, fullscreen, status kamera, monitoring | ⏳ |
+| 2 | FastAPI: auth (login, sesi, RBAC, audit), API kamera, uji kompatibilitas, enkripsi kredensial, generator config Frigate, deteksi offline, backup | ✅ |
+| 3 | Dashboard React: grid live 1/2/4, fullscreen, status kamera, monitoring, UI kelola kamera + wizard, UI pengguna & audit | ⏳ |
 | 4 | Rekaman 24/7, playback (kalender/timeline), retensi 7 hari, manajemen storage | ⏳ |
 | 5 | Deteksi gerak & AI (OpenVINO), toggle AI, riwayat event & snapshot | ⏳ |
 | 6 | Polish mobile/iPhone, akses jarak jauh, pengujian keamanan | ⏳ |
