@@ -1,0 +1,38 @@
+@import "tailwindcss";
+
+/* Palet HOME CCTV CENTER: navy, kartu abu gelap, biru utama,
+   hijau online, merah offline, oranye peringatan. */
+@theme {
+  --color-navy-950: #070e1c;
+  --color-navy-900: #0b1426;
+  --color-navy-800: #111d35;
+  --color-card: #1c2230;
+  --color-card-hover: #242b3b;
+  --color-line: #2c3446;
+  --color-primary: #3b82f6;
+  --color-primary-hover: #2563eb;
+  --color-online: #22c55e;
+  --color-offline: #ef4444;
+  --color-warning: #f59e0b;
+  --color-muted: #94a3b8;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+}
+
+body {
+  background: var(--color-navy-900);
+  color: #e2e8f0;
+  font-family:
+    system-ui,
+    -apple-system,
+    "Segoe UI",
+    Roboto,
+    sans-serif;
+  -webkit-font-smoothing: antialiased;
+  /* iPhone: cegah zoom teks otomatis saat rotasi */
+  -webkit-text-size-adjust: 100%;
+}

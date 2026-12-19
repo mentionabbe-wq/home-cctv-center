@@ -1,0 +1,7 @@
+# Build context backend = root repo. Hanya backend/ dan database/ yang dibutuhkan.
+*
+!backend/requirements.txt
+!backend/app/**
+!database/migrations/**
+**/__pycache__
+**/*.pyc

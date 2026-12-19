@@ -1,0 +1,132 @@
+# =====================================================================
+# HOME CCTV CENTER — config Frigate AWAL (template, untuk Frigate 0.18.x)
+#
+# File ini disalin SEKALI ke ${APPDATA_DIR}/frigate/config.yml oleh service
+# frigate-init bila belum ada. Mulai Fase 2, bagian `go2rtc.streams` dan
+# `cameras` DIBANGKITKAN otomatis oleh backend dari database kamera
+# (password kamera disimpan terenkripsi di DB; config ini hanya dibaca
+# container Frigate dan file-nya ber-mode 600).
+#
+# Prinsip hemat CPU:
+#   - substream (resolusi rendah) -> live view & deteksi
+#   - main stream                 -> rekaman, TANPA transcode video (copy)
+#   - go2rtc bawaan Frigate membuka 1 koneksi per stream kamera lalu
+#     membagikannya (restream) ke Frigate & browser, sehingga kamera WiFi
+#     yang lemah tidak dibanjiri koneksi.
+# =====================================================================
+
+mqtt:
+  # Tidak memakai broker MQTT: backend membaca event lewat API Frigate.
+  enabled: false
+
+auth:
+  # Autentikasi UI admin Frigate (port 8971). Password admin awal tercetak
+  # di log saat start pertama:  docker logs cctv-frigate | grep -i password
+  enabled: true
+  failed_login_rate_limit: "1/second;5/minute;20/hour"
+
+telemetry:
+  version_check: false
+
+ui:
+  timezone: Asia/Jakarta
+
+birdseye:
+  # Dimatikan: menghemat CPU (dashboard kita sudah punya grid sendiri).
+  enabled: false
+
+# ---------------------------------------------------------------------
+# Deteksi objek — OpenVINO (Intel). Default device CPU agar jalan juga di VM
+# Proxmox tanpa passthrough iGPU. Bila iGPU tersedia (docker-compose.igpu.yml),
+# ganti `device: GPU` untuk beban CPU jauh lebih rendah.
+# Model SSDLite MobileNet v2 sudah disertakan di image Frigate.
+# Deteksi baru diaktifkan per kamera di Fase 5.
+# ---------------------------------------------------------------------
+detectors:
+  ov:
+    type: openvino
+    device: CPU
+
+model:
+  width: 300
+  height: 300
+  input_tensor: nhwc
+  input_pixel_format: bgr
+  path: /openvino-model/ssdlite_mobilenet_v2.xml
+  labelmap_path: /openvino-model/coco_91cl_bkgr.txt
+
+detect:
+  enabled: false
+  fps: 5
+
+objects:
+  track:
+    - person
+    - car
+    - motorcycle
+    - bicycle
+    - cat
+    - dog
+    - bird
+
+# ---------------------------------------------------------------------
+# Rekaman 24/7 lokal, segmen 10 detik (bawaan Frigate), retensi 7 hari.
+# Frigate menghapus segmen yang lebih tua dari retensi setiap
+# `expire_interval` menit. Catatan jujur: bila HDD benar-benar penuh,
+# Frigate menghapus rekaman TERTUA meski masih dalam retensi (tanpa itu
+# rekaman baru berhenti). Dashboard memberi peringatan dini sebelum itu.
+# ---------------------------------------------------------------------
+record:
+  enabled: true
+  expire_interval: 60
+  continuous:
+    days: 7
+  motion:
+    days: 7
+  alerts:
+    pre_capture: 5
+    post_capture: 5
+    retain:
+      days: 7
+      mode: motion
+  detections:
+    pre_capture: 5
+    post_capture: 5
+    retain:
+      days: 7
+      mode: motion
+
+snapshots:
+  enabled: true
+  bounding_box: true
+  retain:
+    default: 7
+
+# ---------------------------------------------------------------------
+# go2rtc bawaan Frigate. Stream diisi backend dari database kamera.
+# Format sumber yang didukung (lihat docs/CAMERAS.md):
+#   RTSP generik : rtsp://USER:PASS@IP:554/path
+#   Tapo (RTSP)  : rtsp://USER:PASS@IP:554/stream1  (main) | /stream2 (sub)
+#   Tapo (native): tapo://CLOUD_PASSWORD@IP         (tanpa RTSP)
+#   Tuya/Bardi   : tuya://...  (bergantung cloud — lihat keterbatasannya)
+# ---------------------------------------------------------------------
+go2rtc:
+  streams: {}
+
+# ---------------------------------------------------------------------
+# Kamera. Diisi backend setelah kamera lolos uji kompatibilitas di wizard.
+# `_placeholder` hanya penanda agar Frigate punya minimal satu entri kamera
+# saat belum ada kamera aktif; enabled:false = tidak ada proses ffmpeg,
+# tidak ada koneksi, tidak ada beban. Backend menghapusnya otomatis begitu
+# kamera pertama diaktifkan.
+# ---------------------------------------------------------------------
+cameras:
+  _placeholder:
+    enabled: false
+    ffmpeg:
+      inputs:
+        - path: rtsp://127.0.0.1:8554/_placeholder
+          roles:
+            - record
+    detect:
+      enabled: false

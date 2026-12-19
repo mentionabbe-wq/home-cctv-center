@@ -1,0 +1,172 @@
+# HOME CCTV CENTER — Docker Compose
+#
+# Arsitektur (semua di satu jaringan internal "cctv"):
+#   frontend (nginx)  :8080  -> satu-satunya pintu masuk aplikasi (login wajib)
+#      ├─ /api/*            -> backend:8000 (FastAPI)
+#      └─ /live/*/api/ws    -> frigate:5000 (go2rtc bawaan Frigate), hanya setelah
+#                               backend memverifikasi sesi (nginx auth_request)
+#   backend (FastAPI) -> frigate:5000 (API internal), SQLite di ${APPDATA_DIR}/backend
+#   frigate (NVR + go2rtc bawaan + FFmpeg), rekaman di ${RECORDINGS_DIR} (HDD)
+#
+# Prinsip keamanan:
+#   - Port 5000 Frigate (API tanpa autentikasi) TIDAK dipublikasikan ke host.
+#   - Port RTSP restream 8554 dan go2rtc 1984 TIDAK dipublikasikan.
+#   - UI admin Frigate (8971, berautentikasi) default hanya di 127.0.0.1.
+#   - Akses jarak jauh lewat Tailscale saja; jangan port-forward di router.
+#
+# Update aman: `scripts/update.sh` (backup dulu, lalu pull/build/up -d).
+# JANGAN pernah menjalankan `docker compose down -v` — data ada di bind mount,
+# tapi kebiasaan itu berbahaya bila suatu saat memakai named volume.
+
+name: home-cctv-center
+
+x-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
+services:
+  # Menyiapkan folder data & menyalin config Frigate awal SEKALI SAJA.
+  # Tidak pernah menimpa config yang sudah ada (aman saat update).
+  frigate-init:
+    image: busybox:1.36
+    container_name: cctv-frigate-init
+    restart: "no"
+    command:
+      - sh
+      - -c
+      - |
+        set -e
+        mkdir -p /appdata/frigate /appdata/backend /appdata/backups /recordings
+        if [ ! -f /appdata/frigate/config.yml ]; then
+          cp /template/config.yml /appdata/frigate/config.yml
+          echo "config.yml Frigate awal disalin."
+        else
+          echo "config.yml Frigate sudah ada — tidak diubah."
+        fi
+        # Backend berjalan sebagai UID 1000 (non-root): ia menulis DB, backup,
+        # dan (mulai Fase 2) config.yml Frigate. Frigate sendiri berjalan root.
+        chown -R 1000:1000 /appdata/backend /appdata/backups
+        chown 1000:1000 /appdata/frigate /appdata/frigate/config.yml
+        chmod 700 /appdata/frigate /appdata/backend /appdata/backups
+        chmod 600 /appdata/frigate/config.yml
+    volumes:
+      - ./frigate/config.yml:/template/config.yml:ro
+      - ${APPDATA_DIR:?Isi APPDATA_DIR di .env}:/appdata
+      - ${RECORDINGS_DIR:?Isi RECORDINGS_DIR di .env}:/recordings
+    logging: *default-logging
+
+  frigate:
+    image: ${FRIGATE_IMAGE:-ghcr.io/blakeblackshear/frigate:0.18.4}
+    container_name: cctv-frigate
+    restart: unless-stopped
+    stop_grace_period: 30s
+    depends_on:
+      frigate-init:
+        condition: service_completed_successfully
+    shm_size: ${FRIGATE_SHM_SIZE:-256mb}
+    environment:
+      TZ: ${TZ:-Asia/Jakarta}
+    volumes:
+      - /etc/localtime:/etc/localtime:ro
+      - ${APPDATA_DIR}/frigate:/config
+      - ${RECORDINGS_DIR}:/media/frigate
+      - type: tmpfs
+        target: /tmp/cache
+        tmpfs:
+          size: ${FRIGATE_CACHE_BYTES:-1000000000}
+    ports:
+      # UI admin Frigate (berautentikasi). Default hanya localhost.
+      # Ganti FRIGATE_UI_BIND ke IP LAN server bila perlu diakses dari LAN.
+      - "${FRIGATE_UI_BIND:-127.0.0.1}:${FRIGATE_UI_PORT:-8971}:8971"
+      # WebRTC (opsional, latensi terendah). Live view default memakai MSE
+      # lewat websocket port 8080, jadi 8555 tidak wajib.
+      # - "8555:8555/tcp"
+      # - "8555:8555/udp"
+    networks: [cctv]
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:5000/api/version >/dev/null || exit 1"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 180s
+    logging: *default-logging
+
+  backend:
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+    image: home-cctv-center/backend:latest
+    container_name: cctv-backend
+    restart: unless-stopped
+    depends_on:
+      frigate-init:
+        condition: service_completed_successfully
+    env_file:
+      - .env
+    environment:
+      TZ: ${TZ:-Asia/Jakarta}
+      DATA_DIR: /data
+      FRIGATE_URL: http://frigate:5000
+      FRIGATE_CONFIG_PATH: /frigate-config/config.yml
+      RECORDINGS_PATH: /recordings
+      BACKUP_DIR: /backups
+    volumes:
+      - ${APPDATA_DIR}/backend:/data
+      - ${APPDATA_DIR}/frigate:/frigate-config
+      - ${APPDATA_DIR}/backups:/backups
+      - ${RECORDINGS_DIR}:/recordings:ro
+    networks: [cctv]
+    mem_limit: 512m
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8000/api/health', timeout=5).status == 200 else 1)"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 30s
+    logging: *default-logging
+
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    image: home-cctv-center/frontend:latest
+    container_name: cctv-frontend
+    restart: unless-stopped
+    depends_on:
+      backend:
+        condition: service_healthy
+    ports:
+      - "${APP_BIND:-0.0.0.0}:${APP_PORT:-8080}:8080"
+    networks: [cctv]
+    mem_limit: 128m
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:8080/healthz || exit 1"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+    logging: *default-logging
+
+networks:
+  cctv:
+    name: home-cctv-center
+    driver: bridge
+
+# Metadata untuk impor "Custom Install" di CasaOS.
+x-casaos:
+  architectures:
+    - amd64
+  main: frontend
+  category: Security
+  author: self-hosted
+  developer: self-hosted
+  index: /
+  port_map: "8080"
+  title:
+    en_us: Home CCTV Center
+  tagline:
+    en_us: Smart NVR & CCTV management (Frigate + go2rtc)
+  description:
+    en_us: Self-hosted NVR with 24/7 recording, 7-day retention, playback and AI detection. Remote access via Tailscale only.

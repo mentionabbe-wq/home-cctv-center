@@ -1,0 +1,18 @@
+# Override OPSIONAL: aktifkan Intel iGPU (VAAPI/QSV untuk decode, OpenVINO device GPU).
+#
+# Pakai HANYA bila /dev/dri/renderD128 ada di host:
+#   ls -l /dev/dri
+# Di Proxmox, iGPU harus di-passthrough ke VM (atau pakai LXC dengan /dev/dri
+# di-bind) — tanpa itu device ini tidak ada dan container gagal start.
+#
+# Jalankan:
+#   docker compose -f docker-compose.yml -f docker-compose.igpu.yml up -d
+# lalu ubah frigate config: detectors.ov.device: GPU  (lihat docs/DETECTION.md)
+
+services:
+  frigate:
+    devices:
+      - /dev/dri/renderD128:/dev/dri/renderD128
+    group_add:
+      # GID grup "render" di host. Cek: getent group render | cut -d: -f3
+      - "${RENDER_GID:-104}"
