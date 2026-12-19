@@ -40,7 +40,8 @@ birdseye:
 # Proxmox tanpa passthrough iGPU. Bila iGPU tersedia (docker-compose.igpu.yml),
 # ganti `device: GPU` untuk beban CPU jauh lebih rendah.
 # Model SSDLite MobileNet v2 sudah disertakan di image Frigate.
-# Deteksi baru diaktifkan per kamera di Fase 5.
+# Deteksi diaktifkan per kamera dari aplikasi (Camera Management -> Deteksi AI);
+# kategori objek per kamera ditulis backend ke cameras.<nama>.objects.track.
 # ---------------------------------------------------------------------
 detectors:
   ov:
@@ -65,6 +66,8 @@ objects:
     - car
     - motorcycle
     - bicycle
+    - bus
+    - truck
     - cat
     - dog
     - bird

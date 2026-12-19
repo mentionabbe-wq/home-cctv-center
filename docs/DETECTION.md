@@ -4,8 +4,48 @@ Detektor default: **OpenVINO** dengan model SSDLite MobileNet v2 yang sudah
 ada di image Frigate. Deteksi berjalan pada **substream** (resolusi rendah,
 5 fps) agar ringan; rekaman tetap dari main stream tanpa transcode.
 
-Deteksi per kamera diaktifkan di Fase 5 (toggle AI di aplikasi). Di Fase 1
-semua deteksi mati.
+## Mengaktifkan per kamera
+
+Di aplikasi: **Camera Management → kamera → Ubah → Deteksi AI**, lalu pilih
+kategori objek. Backend menulis ke config Frigate:
+
+| Kategori | `objects.track` |
+|---|---|
+| Orang | `person` |
+| Kendaraan | `car`, `motorcycle`, `bicycle`, `bus`, `truck` |
+| Hewan | `cat`, `dog`, `bird` |
+
+Kamera baru default **mati** (hemat CPU); saat diaktifkan, kategori default
+Orang + Kendaraan. Snapshot event ikut aktif hanya bila deteksi aktif.
+
+## Gerakan vs event objek
+
+- **Gerakan** dideteksi Frigate di semua kamera (analisis piksel murah, tanpa
+  AI). Aplikasi menampilkannya sebagai *periode gerakan* dari tanda `motion`
+  pada segmen rekaman (tab **Gerakan** di Security Events).
+- **Event objek** hanya dibuat bila model AI mengenali objek dari kategori yang
+  dipilih, dan hanya untuk kamera dengan Deteksi AI aktif. Inilah daftar utama
+  Security Events, lengkap dengan thumbnail dan snapshot.
+- Event, snapshot, dan klip event disimpan **7 hari**, mengikuti retensi.
+
+## Beban CPU
+
+Per kamera: deteksi 5 fps pada sub stream (mis. 640×360). Model hanya
+dijalankan di area yang bergerak, jadi pemandangan diam hampir tanpa beban.
+Perkiraan kasar untuk 4 kamera di CPU Intel modern: satu inti terpakai
+sebagian saat ramai. Pantau *Inference speed* dan CPU di System Monitoring;
+bila tinggi, matikan deteksi pada kamera yang kurang penting atau pakai iGPU.
+
+## Mengurangi deteksi palsu
+
+- Pilih kategori seperlunya (mis. matikan Hewan bila kucing sering lewat).
+- Zona & mask (area yang diabaikan, mis. jalan umum, pohon bergoyang) diatur
+  di UI Frigate (port 8971, hanya dari server/Tailscale) → Settings →
+  Masks/Zones. Saat pengaturan kamera disimpan di aplikasi, backend
+  **mempertahankan** `zones`, `motion` (termasuk mask), `review`, serta
+  `objects.mask`/`objects.filters` yang sudah ada di config.
+- Naikkan `objects.filters.<label>.min_score`/`threshold` di UI Frigate bila
+  masih banyak event palsu.
 
 ## CPU vs iGPU
 

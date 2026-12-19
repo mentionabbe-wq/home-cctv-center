@@ -182,3 +182,15 @@ def test_backup_create_list_download(admin: TestClient) -> None:
     assert any(b["name"] == name for b in admin.get("/api/system/backups").json())
     assert admin.get(f"/api/system/backups/{name}").status_code == 200
     assert admin.get("/api/system/backups/..%2F..%2Fetc%2Fpasswd").status_code in (400, 404)
+
+
+def test_detect_objects_roundtrip(admin: TestClient) -> None:
+    cam = admin.post("/api/cameras", headers=CSRF, json={"name": "Taman", "host": "192.168.1.90"}).json()
+    assert cam["detect_objects"] == ["person", "vehicle"]
+    r = admin.patch(f"/api/cameras/{cam['id']}", headers=CSRF,
+                    json={"detect_enabled": True, "detect_objects": ["animal", "person"]})
+    assert r.status_code == 200
+    assert r.json()["camera"]["detect_objects"] == ["person", "animal"]
+    assert r.json()["camera"]["status"] == "draft"  # bukan field koneksi: tidak perlu uji ulang
+    bad = admin.patch(f"/api/cameras/{cam['id']}", headers=CSRF, json={"detect_objects": ["ufo"]})
+    assert bad.status_code == 422

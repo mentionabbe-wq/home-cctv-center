@@ -9,6 +9,7 @@ import { CameraNewPage } from "./pages/CameraNewPage";
 import { CamerasPage } from "./pages/CamerasPage";
 import { ChangePasswordPage } from "./pages/ChangePasswordPage";
 import { DashboardPage } from "./pages/DashboardPage";
+import { EventsPage } from "./pages/EventsPage";
 import { LivePage } from "./pages/LivePage";
 import { LoginPage } from "./pages/LoginPage";
 import { NotFoundPage } from "./pages/NotFoundPage";
@@ -30,6 +31,7 @@ const BUILT: Record<string, React.ReactNode> = {
     </Suspense>
   ),
   "/recordings": <RecordingsPage />,
+  "/events": <EventsPage />,
   "/cameras": <CamerasPage />,
   "/storage": <StoragePage />,
   "/system": <SystemMonitoringPage />,

@@ -1,6 +1,7 @@
 // Form detail koneksi kamera — dipakai wizard (tambah) dan halaman detail (ubah).
 // Password tidak pernah dikirim balik oleh backend; di mode ubah kolom kosong = tidak diubah.
-import type { Brand, Camera, CameraInput, SourceType } from "../services/api";
+import type { Brand, Camera, CameraInput, DetectCategory, SourceType } from "../services/api";
+import { CATEGORY_HINT, CATEGORY_LABEL } from "./eventLabels";
 import { Field, inputClass, Toggle } from "./ui";
 
 export interface CameraFormState {
@@ -25,6 +26,7 @@ export interface CameraFormState {
   tuya_password: string;
   record_enabled: boolean;
   detect_enabled: boolean;
+  detect_objects: DetectCategory[];
 }
 
 export const SOURCE_INFO: Record<SourceType, { label: string; hint: string }> = {
@@ -57,6 +59,7 @@ export function emptyForm(brand: Brand = "tplink"): CameraFormState {
     tuya_password: "",
     record_enabled: true,
     detect_enabled: false,
+    detect_objects: ["person", "vehicle"],
   };
 }
 
@@ -74,6 +77,7 @@ export function formFromCamera(c: Camera): CameraFormState {
     sub_path: c.sub_path ?? "",
     record_enabled: c.record_enabled,
     detect_enabled: c.detect_enabled,
+    detect_objects: c.detect_objects,
   };
 }
 
@@ -89,6 +93,7 @@ export function toInput(f: CameraFormState, editing: boolean): CameraInput {
     host: f.host.trim(),
     record_enabled: f.record_enabled,
     detect_enabled: f.detect_enabled,
+    detect_objects: f.detect_objects.length ? f.detect_objects : ["person"],
   };
   if (f.source_type === "rtsp" || f.source_type === "onvif") {
     body.rtsp_port = Number(f.rtsp_port || 554);
@@ -257,7 +262,29 @@ export function CameraForm({ value: f, onChange, editing = false, hasCredentials
         <Toggle checked={f.record_enabled} onChange={(v) => set("record_enabled", v)}
           label="Rekam 24/7" hint="Main stream disimpan ke HDD tanpa transcoding." />
         <Toggle checked={f.detect_enabled} onChange={(v) => set("detect_enabled", v)}
-          label="Deteksi AI" hint="Orang/kendaraan/hewan dari sub stream. Aktif penuh di Fase 5." />
+          label="Deteksi AI" hint="OpenVINO pada sub stream, 5 fps. Hasilnya di menu Security Events." />
+        {f.detect_enabled && (
+          <fieldset className="flex flex-wrap gap-2 pl-0.5">
+            <legend className="sr-only">Objek yang dideteksi</legend>
+            {(Object.keys(CATEGORY_LABEL) as DetectCategory[]).map((cat) => {
+              const on = f.detect_objects.includes(cat);
+              return (
+                <label key={cat} title={CATEGORY_HINT[cat]}
+                  className={`flex cursor-pointer items-center gap-2 rounded-lg border px-3 py-1.5 text-sm ${
+                    on ? "border-primary bg-primary/10 text-white" : "border-line text-slate-300"
+                  }`}>
+                  <input type="checkbox" className="accent-[var(--color-primary)]" checked={on}
+                    onChange={() => {
+                      const next = on ? f.detect_objects.filter((x) => x !== cat) : [...f.detect_objects, cat];
+                      if (next.length) set("detect_objects", next);
+                    }} />
+                  {CATEGORY_LABEL[cat]}
+                  <span className="hidden text-xs text-muted sm:inline">({CATEGORY_HINT[cat]})</span>
+                </label>
+              );
+            })}
+          </fieldset>
+        )}
       </div>
     </div>
   );

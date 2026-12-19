@@ -22,7 +22,7 @@ def _row(cipher: CredentialCipher, **kw) -> dict:
     base = {"id": 1, "slug": "garasi", "host": "192.168.1.50", "source_type": "rtsp",
             "rtsp_port": 554, "main_path": "/stream1", "sub_path": None,
             "username_enc": cipher.encrypt("admin"), "password_enc": cipher.encrypt("a{b}$c"),
-            "extra_enc": None, "record_enabled": 1, "detect_enabled": 1,
+            "extra_enc": None, "record_enabled": 1, "detect_enabled": 1, "detect_objects": "person,vehicle",
             "main_resolution": "1920x1080", "sub_resolution": None}
     base.update(kw)
     return base
@@ -109,3 +109,28 @@ def test_monitor_online_offline_transitions(tmp_path: Path) -> None:
     monitor.update_health(s, {"teras": {"camera_fps": 5}})  # format stats lama
     (online, _), actions = _health(s)
     assert online == 1 and actions[-1] == "camera.online"
+
+
+def test_detect_objects_per_camera() -> None:
+    c = _cipher()
+    cfg, _ = frigate_config.build_config({}, [_row(c, detect_objects="animal,person")], c, 7)
+    assert cfg["cameras"]["garasi"]["objects"]["track"] == ["person", "cat", "dog", "bird"]
+    cfg, _ = frigate_config.build_config({}, [_row(c, detect_objects="bogus")], c, 7)
+    assert cfg["cameras"]["garasi"]["objects"]["track"] == ["person"]
+
+
+def test_user_zones_and_masks_survive_rebuild() -> None:
+    c = _cipher()
+    old = {"cameras": {"garasi": {
+        "zones": {"pintu": {"coordinates": "0,0,10,0,10,10"}},
+        "motion": {"mask": ["0,0,50,0,50,50"]},
+        "objects": {"track": ["dog"], "filters": {"person": {"min_score": 0.6}}},
+        "detect": {"enabled": False},
+    }}}
+    cfg, _ = frigate_config.build_config(old, [_row(c)], c, 7)
+    cam = cfg["cameras"]["garasi"]
+    assert cam["zones"] == old["cameras"]["garasi"]["zones"]
+    assert cam["motion"] == {"mask": ["0,0,50,0,50,50"]}
+    assert cam["objects"]["filters"] == {"person": {"min_score": 0.6}}
+    assert cam["objects"]["track"] == ["person", "car", "motorcycle", "bicycle", "bus", "truck"]
+    assert cam["detect"]["enabled"] is True  # nilai dari aplikasi tetap menang

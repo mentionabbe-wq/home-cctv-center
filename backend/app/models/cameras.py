@@ -11,6 +11,14 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator, model_valida
 Brand = Literal["tplink", "bardi", "other"]
 SourceType = Literal["rtsp", "onvif", "tapo", "tuya"]
 CameraStatus = Literal["draft", "tested", "active", "disabled"]
+DetectCategory = Literal["person", "vehicle", "animal"]
+
+# Kategori -> label model COCO (SSDLite/YOLO bawaan Frigate).
+DETECT_LABELS: dict[str, list[str]] = {
+    "person": ["person"],
+    "vehicle": ["car", "motorcycle", "bicycle", "bus", "truck"],
+    "animal": ["cat", "dog", "bird"],
+}
 
 SLUG_PATTERN = r"^[a-z0-9][a-z0-9_]{1,39}$"
 _PATH_RE = re.compile(r"^/[A-Za-z0-9._~!$&'()*+,;=:@%/?\-]{0,200}$")
@@ -92,6 +100,7 @@ class _CameraFields(BaseModel):
     tuya: TuyaParams | None = None
     record_enabled: bool | None = None
     detect_enabled: bool | None = None
+    detect_objects: list[DetectCategory] | None = Field(default=None, min_length=1, max_length=3)
 
     _host = field_validator("host")(lambda cls, v: v if v is None else validate_camera_host(v))
     _main = field_validator("main_path")(lambda cls, v: validate_path(v))
@@ -162,6 +171,7 @@ class CameraOut(BaseModel):
     status: CameraStatus
     record_enabled: bool
     detect_enabled: bool
+    detect_objects: list[DetectCategory]
     main_resolution: str | None
     sub_resolution: str | None
     main_codec: str | None

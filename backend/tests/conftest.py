@@ -60,6 +60,8 @@ class FakeFrigate:
         self.storage: dict[str, Any] = {}
         self.clip_status = 200
         self.clip_calls: list[tuple[str, float, float]] = []
+        self.events_data: list[dict[str, Any]] = []
+        self.events_params: dict[str, Any] | None = None
 
     async def status(self) -> FrigateStatus:
         return FrigateStatus(reachable=True, version="0.18.4-test")
@@ -86,6 +88,16 @@ class FakeFrigate:
 
     async def recordings_storage(self) -> dict[str, Any]:
         return self.storage
+
+    async def events(self, params: dict[str, Any]) -> list[dict[str, Any]]:
+        self.events_params = params
+        return self.events_data
+
+    async def event(self, event_id: str) -> dict[str, Any] | None:
+        return next((e for e in self.events_data if e.get("id") == event_id), None)
+
+    async def event_image(self, event_id: str, kind: str, height: int) -> bytes | None:
+        return b"\xff\xd8" + kind.encode()
 
     def stream_clip(self, camera: str, start: float, end: float) -> Any:
         self.clip_calls.append((camera, start, end))

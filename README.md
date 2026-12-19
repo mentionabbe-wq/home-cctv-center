@@ -6,10 +6,10 @@ kendaraan, hewan). Dibangun di atas **Frigate** (dengan **go2rtc** bawaan dan
 FFmpeg), backend **FastAPI**, dan frontend **React + TypeScript + Tailwind**.
 Akses jarak jauh hanya lewat **Tailscale**.
 
-> Status: **Fase 4** — dashboard live, wizard kamera, pengguna/audit/backup,
-> rekaman 24/7 dengan playback (timeline 24 jam & 1 jam, kecepatan 0,5–8×,
-> unduh MP4, snapshot), status rekaman & manajemen storage dengan perkiraan
-> kapasitas. Deteksi AI menyusul di Fase 5. Lihat [Peta jalan](#peta-jalan).
+> Status: **Fase 5** — dashboard live, wizard kamera, pengguna/audit/backup,
+> rekaman 24/7 dengan playback, manajemen storage, serta deteksi AI per kamera
+> (orang/kendaraan/hewan, OpenVINO) dengan riwayat event, snapshot, dan periode
+> gerakan. Lihat [Peta jalan](#peta-jalan).
 
 ## Arsitektur
 
@@ -175,6 +175,23 @@ Folder data mengikuti konvensi CasaOS: `/DATA/AppData/home-cctv-center`.
 - **Unduh**: MP4 1–30 menit mulai posisi saat ini (dipotong Frigate, tercatat
   di audit log). **Snapshot**: PNG dari frame yang sedang tampil.
 
+## Deteksi & Security Events
+
+- Deteksi AI diaktifkan **per kamera** (Camera Management → Ubah → Deteksi AI)
+  dengan pilihan kategori: **Orang**, **Kendaraan** (mobil, motor, sepeda, bus,
+  truk), **Hewan** (kucing, anjing, burung). Menyimpan perubahan pada kamera aktif
+  langsung menulis ulang config Frigate.
+- Deteksi berjalan di **sub stream, 5 fps** dengan OpenVINO; rekaman tetap main
+  stream tanpa transcode. Lihat [docs/DETECTION.md](docs/DETECTION.md).
+- Menu **Security Events**: daftar event per tanggal dengan thumbnail, label,
+  tingkat keyakinan, durasi; filter kamera & kategori; klik untuk snapshot besar
+  dan tombol **Putar rekaman** (mulai 5 detik sebelum kejadian). Tab **Gerakan**
+  menampilkan periode gerakan dari rekaman, termasuk gerakan yang tidak
+  dikenali sebagai objek.
+- Dashboard menampilkan kartu **Deteksi terbaru**.
+- Event & snapshot disimpan Frigate 7 hari (sama dengan retensi rekaman).
+  Gambar event diambil lewat backend, hanya untuk kamera yang terdaftar.
+
 ## Keamanan
 
 - Login wajib. Password di-hash **Argon2id**; akun terkunci 15 menit setelah 5
@@ -275,5 +292,5 @@ docker-compose.yml, docker-compose.igpu.yml, .env.example
 | 2 | FastAPI: auth (login, sesi, RBAC, audit), API kamera, uji kompatibilitas, enkripsi kredensial, generator config Frigate, deteksi offline, backup | ✅ |
 | 3 | Dashboard React: grid live 1/2/4, fullscreen, status kamera, monitoring, UI kelola kamera + wizard, UI pengguna & audit | ✅ |
 | 4 | Rekaman 24/7, playback (kalender/timeline), retensi 7 hari, manajemen storage | ✅ |
-| 5 | Deteksi gerak & AI (OpenVINO), toggle AI, riwayat event & snapshot | ⏳ |
+| 5 | Deteksi gerak & AI (OpenVINO), toggle AI, riwayat event & snapshot | ✅ |
 | 6 | Polish mobile/iPhone, akses jarak jauh, pengujian keamanan | ⏳ |

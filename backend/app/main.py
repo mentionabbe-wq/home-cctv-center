@@ -11,7 +11,7 @@ from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 
-from app.api import auth, cameras, health, recordings, system, users
+from app.api import auth, cameras, events, health, recordings, system, users
 from app.core import database
 from app.core.config import APP_VERSION, Settings, get_settings
 from app.core.crypto import CredentialCipher
@@ -105,4 +105,5 @@ def create_app(
     app.include_router(cameras.router)
     app.include_router(system.router)
     app.include_router(recordings.router)
+    app.include_router(events.router)
     return app

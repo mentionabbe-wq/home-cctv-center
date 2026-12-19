@@ -80,6 +80,31 @@ class FrigateClient:
         data = await self._json("/api/recordings/storage")
         return data if isinstance(data, dict) else {}
 
+    async def events(self, params: dict[str, Any]) -> list[dict[str, Any]]:
+        data = await self._json("/api/events", params)
+        return data if isinstance(data, list) else []
+
+    async def event(self, event_id: str) -> dict[str, Any] | None:
+        resp = await self._client.get(f"/api/events/{event_id}")
+        if resp.status_code == 404:
+            return None
+        resp.raise_for_status()
+        data = resp.json()
+        return data if isinstance(data, dict) else None
+
+    async def event_image(self, event_id: str, kind: str, height: int) -> bytes | None:
+        """kind: 'thumbnail' (kecil, selalu ada) atau 'snapshot' (bila disimpan)."""
+        params: dict[str, Any] = {"h": height} if kind == "snapshot" else {}
+        if kind == "snapshot":
+            params["bbox"] = 1
+        resp = await self._client.get(f"/api/events/{event_id}/{kind}.jpg", params=params)
+        if resp.status_code == 404:
+            return None
+        resp.raise_for_status()
+        if not resp.headers.get("content-type", "").startswith("image/"):
+            return None
+        return resp.content
+
     def stream_clip(self, camera: str, start: float, end: float) -> Any:
         """Context manager streaming MP4 (dipotong dari rekaman, tanpa transcoding)."""
         return self._client.stream(

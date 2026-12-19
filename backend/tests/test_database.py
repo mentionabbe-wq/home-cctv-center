@@ -11,7 +11,7 @@ from tests.conftest import MIGRATIONS
 
 def test_migrate_creates_schema_and_is_idempotent(tmp_path: Path) -> None:
     db = tmp_path / "cctv.db"
-    assert database.migrate(db, MIGRATIONS) == ["0001"]
+    assert database.migrate(db, MIGRATIONS) == ["0001", "0002"]
     assert database.migrate(db, MIGRATIONS) == []
 
     with database.session(db) as conn:
@@ -71,3 +71,19 @@ def test_invalid_migration_name_rejected(tmp_path: Path) -> None:
     (tmp_path / "init.sql").write_text("SELECT 1;")
     with pytest.raises(RuntimeError):
         database.list_migrations(tmp_path)
+
+
+def test_migration_0002_keeps_existing_cameras(tmp_path: Path) -> None:
+    import shutil
+    only_first = tmp_path / "m"
+    only_first.mkdir()
+    shutil.copy(MIGRATIONS / "0001_init.sql", only_first / "0001_init.sql")
+    db = tmp_path / "cctv.db"
+    database.migrate(db, only_first)
+    with database.session(db) as conn:
+        conn.execute("INSERT INTO cameras (slug, name, host) VALUES ('teras', 'Teras', '192.168.1.5')")
+    assert database.migrate(db, MIGRATIONS) == ["0002"]
+    with database.session(db) as conn:
+        row = conn.execute("SELECT name, detect_objects FROM cameras WHERE slug='teras'").fetchone()
+    assert tuple(row) == ("Teras", "person,vehicle")
+    assert list(tmp_path.glob("pre-migration-*.db"))

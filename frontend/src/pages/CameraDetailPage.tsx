@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router";
 import { CameraForm, formFromCamera, SOURCE_INFO, toInput, type CameraFormState } from "../components/CameraForm";
+import { CATEGORY_LABEL } from "../components/eventLabels";
 import { formatDateTime, relativeTime } from "../components/format";
 import { TestReportView } from "../components/TestReportView";
 import { Alert, Button, CameraStatusBadge } from "../components/ui";
@@ -142,7 +143,11 @@ export function CameraDetailPage() {
               <Row label="Main stream">{camera.main_resolution ?? "–"} {camera.main_codec && `· ${camera.main_codec.toUpperCase()}`}</Row>
               <Row label="Sub stream">{camera.sub_resolution ?? "–"} {camera.sub_codec && `· ${camera.sub_codec.toUpperCase()}`}</Row>
               <Row label="Rekam 24/7">{camera.record_enabled ? "Ya" : "Tidak"}</Row>
-              <Row label="Deteksi AI">{camera.detect_enabled ? "Ya" : "Tidak"}</Row>
+              <Row label="Deteksi AI">
+                {camera.detect_enabled
+                  ? camera.detect_objects.map((o) => CATEGORY_LABEL[o]).join(", ")
+                  : "Tidak"}
+              </Row>
               {camera.status === "active" && (
                 <Row label="Kondisi">
                   {camera.health.online ? <span className="text-online">Online</span>

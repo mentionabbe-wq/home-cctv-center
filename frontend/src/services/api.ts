@@ -77,6 +77,7 @@ export interface Me {
 export type CameraStatus = "draft" | "tested" | "active" | "disabled";
 export type SourceType = "rtsp" | "onvif" | "tapo" | "tuya";
 export type Brand = "tplink" | "bardi" | "other";
+export type DetectCategory = "person" | "vehicle" | "animal";
 
 export interface TestStep {
   key: string;
@@ -109,6 +110,7 @@ export interface Camera {
   status: CameraStatus;
   record_enabled: boolean;
   detect_enabled: boolean;
+  detect_objects: DetectCategory[];
   main_resolution: string | null;
   sub_resolution: string | null;
   main_codec: string | null;
@@ -153,6 +155,7 @@ export interface CameraInput {
   tuya?: TuyaParams;
   record_enabled?: boolean;
   detect_enabled?: boolean;
+  detect_objects?: DetectCategory[];
   clear_credentials?: boolean;
 }
 
@@ -274,6 +277,28 @@ export interface StorageInfo {
   thresholds: { warn: number; critical: number };
 }
 
+export interface DetectionEvent {
+  id: string;
+  camera: string;
+  camera_name: string;
+  label: string;
+  category: DetectCategory | "other";
+  sub_label: string | null;
+  score: number | null;
+  start: number;
+  end: number | null;
+  zones: string[];
+  has_snapshot: boolean;
+  has_clip: boolean;
+}
+
+export interface MotionPeriod {
+  start: number;
+  end: number;
+  motion: number;
+  objects: number;
+}
+
 const patch = <T>(path: string, body: unknown) =>
   request<T>(path, { method: "PATCH", body: JSON.stringify(body) });
 const del = (path: string) => request<void>(path, { method: "DELETE" });
@@ -305,6 +330,15 @@ export const api = {
   vodUrl: (slug: string, start: number, end: number) =>
     `/vod/${slug}/start/${Math.floor(start)}/end/${Math.ceil(end)}/index.m3u8`,
   storage: () => request<StorageInfo>("/api/storage"),
+  events: (q: { camera_id?: number; category?: string; after?: number; before?: number; limit?: number }) => {
+    const p = new URLSearchParams();
+    Object.entries(q).forEach(([k, v]) => v !== undefined && v !== "" && p.set(k, String(v)));
+    return request<DetectionEvent[]>(`/api/events?${p}`);
+  },
+  motion: (cameraId: number, after: number, before: number) =>
+    request<MotionPeriod[]>(`/api/events/motion?camera_id=${cameraId}&after=${after}&before=${before}`),
+  eventThumbUrl: (id: string) => `/api/events/${encodeURIComponent(id)}/thumbnail`,
+  eventSnapshotUrl: (id: string) => `/api/events/${encodeURIComponent(id)}/snapshot`,
 
   systemStatus: () => request<SystemStatus>("/api/system/status"),
   activity: (limit = 10) => request<ActivityItem[]>(`/api/system/activity?limit=${limit}`),

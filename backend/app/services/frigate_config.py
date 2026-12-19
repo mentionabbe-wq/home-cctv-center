@@ -30,6 +30,7 @@ import httpx
 import yaml
 
 from app.core.crypto import CredentialCipher
+from app.models.cameras import DETECT_LABELS
 from app.services import cameras as camera_service
 
 log = logging.getLogger(__name__)
@@ -90,15 +91,37 @@ def camera_block(row: sqlite3.Row | dict, has_sub: bool) -> dict[str, Any]:
     if res:
         detect["width"], detect["height"] = res
 
+    objects = camera_service.parse_objects(row["detect_objects"])
+    track = [label for cat in objects for label in DETECT_LABELS[cat]]
     block: dict[str, Any] = {
         "enabled": True,
         "ffmpeg": {"inputs": inputs},
         "detect": detect,
+        "objects": {"track": track},
         "record": {"enabled": bool(row["record_enabled"])},
         "snapshots": {"enabled": bool(row["detect_enabled"])},
         "live": {"streams": {"Utama": slug, **({"Ringan": f"{slug}_sub"} if has_sub else {})}},
     }
     return block
+
+
+# Pengaturan yang dibuat pengguna di UI Frigate (zona, mask, filter objek,
+# review) dipertahankan saat aplikasi menulis ulang blok kamera.
+_USER_KEYS = ("zones", "motion", "review")
+_USER_OBJECT_KEYS = ("mask", "filters")
+
+
+def _keep_user_tuning(block: dict[str, Any], old: Any) -> None:
+    if not isinstance(old, dict):
+        return
+    for key in _USER_KEYS:
+        if key in old:
+            block[key] = copy.deepcopy(old[key])
+    old_objects = old.get("objects")
+    if isinstance(old_objects, dict):
+        for key in _USER_OBJECT_KEYS:
+            if key in old_objects:
+                block["objects"][key] = copy.deepcopy(old_objects[key])
 
 
 def build_config(
@@ -123,7 +146,9 @@ def build_config(
         streams[row["slug"]] = [sources.main]
         if sources.sub:
             streams[f"{row['slug']}_sub"] = [sources.sub]
-        cams[row["slug"]] = camera_block(row, has_sub=sources.sub is not None)
+        block = camera_block(row, has_sub=sources.sub is not None)
+        _keep_user_tuning(block, (cfg.get("cameras") or {}).get(row["slug"]))
+        cams[row["slug"]] = block
 
     go2rtc = cfg.get("go2rtc") if isinstance(cfg.get("go2rtc"), dict) else {}
     go2rtc["streams"] = streams

@@ -123,7 +123,8 @@ async def update_camera(
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, str(exc)) from None
 
     result: ApplyResult | None = None
-    frigate_relevant = changed & {"record_enabled", "detect_enabled", "name"} or connection_changed
+    frigate_relevant = (changed & {"record_enabled", "detect_enabled", "detect_objects", "name"}
+                        or connection_changed)
     if before["status"] == "active" and frigate_relevant:
         result = await apply_config(request, conn)
     audit.record(conn, "camera.update", user_id=user.id, username=user.username,

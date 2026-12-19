@@ -24,7 +24,7 @@ CONNECTION_FIELDS = {"host", "source_type", "rtsp_port", "onvif_port", "main_pat
 
 _CAMERA_COLS = (
     "id, slug, name, brand, model, host, source_type, rtsp_port, onvif_port, main_path, sub_path,"
-    " username_enc, password_enc, extra_enc, status, record_enabled, detect_enabled,"
+    " username_enc, password_enc, extra_enc, status, record_enabled, detect_enabled, detect_objects,"
     " main_resolution, sub_resolution, main_codec, sub_codec, last_test_at, last_test_result,"
     " sort_order, created_at, updated_at"
 )
@@ -185,6 +185,16 @@ def _health(conn: sqlite3.Connection, camera_id: int) -> CameraHealth:
                         last_change_at=row["last_change_at"], fps=row["fps"], detail=row["detail"])
 
 
+def parse_objects(value: str | None) -> list[str]:
+    allowed = ("person", "vehicle", "animal")
+    items = [v for v in (value or "").split(",") if v in allowed]
+    return [a for a in allowed if a in items] or ["person"]
+
+
+def format_objects(values: list[str]) -> str:
+    return ",".join(parse_objects(",".join(values)))
+
+
 def to_out(conn: sqlite3.Connection, row: sqlite3.Row) -> CameraOut:
     return CameraOut(
         id=row["id"],
@@ -202,6 +212,7 @@ def to_out(conn: sqlite3.Connection, row: sqlite3.Row) -> CameraOut:
         status=row["status"],
         record_enabled=bool(row["record_enabled"]),
         detect_enabled=bool(row["detect_enabled"]),
+        detect_objects=parse_objects(row["detect_objects"]),
         main_resolution=row["main_resolution"],
         sub_resolution=row["sub_resolution"],
         main_codec=row["main_codec"],
@@ -223,7 +234,7 @@ def create(conn: sqlite3.Connection, cipher: CredentialCipher, body: CameraCreat
     cur = conn.execute(
         "INSERT INTO cameras (slug, name, brand, model, host, source_type, rtsp_port, onvif_port,"
         " main_path, sub_path, username_enc, password_enc, extra_enc, record_enabled,"
-        " detect_enabled, sort_order) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+        " detect_enabled, detect_objects, sort_order) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
         (
             slug, body.name, body.brand, body.model, body.host, body.source_type, body.rtsp_port,
             body.onvif_port, body.main_path, body.sub_path,
@@ -231,6 +242,7 @@ def create(conn: sqlite3.Connection, cipher: CredentialCipher, body: CameraCreat
             cipher.encrypt(body.tuya.model_dump_json()) if body.tuya else None,
             1 if body.record_enabled in (None, True) else 0,
             1 if body.detect_enabled else 0,
+            format_objects(body.detect_objects or ["person", "vehicle"]),
             sort_order,
         ),
     )
@@ -255,6 +267,10 @@ def update(
     for field in ("record_enabled", "detect_enabled"):
         if field in data and data[field] is not None and int(data[field]) != row[field]:
             sets[field] = 1 if data[field] else 0
+    if data.get("detect_objects"):
+        value = format_objects(data["detect_objects"])
+        if value != row["detect_objects"]:
+            sets["detect_objects"] = value
 
     if clear:
         sets.update(username_enc=None, password_enc=None, extra_enc=None)

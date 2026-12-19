@@ -1,4 +1,5 @@
 import { Link } from "react-router";
+import { CATEGORY_TONE, labelText } from "../components/eventLabels";
 import { formatBytes, formatDateTime, relativeTime } from "../components/format";
 import { LayoutSwitcher, LiveGrid, useGridLayout } from "../components/LiveGrid";
 import { SummaryCard, UsageBar } from "../components/SummaryCard";
@@ -36,6 +37,7 @@ export function DashboardPage() {
   const cams = useCameras();
   const status = usePolling(api.systemStatus, 30_000);
   const activity = usePolling(() => api.activity(8), 30_000);
+  const detections = usePolling(() => api.events({ limit: 6 }).catch(() => []), 30_000);
   const [layout, setLayout] = useGridLayout(4);
 
   const active = (cams.data ?? []).filter((c) => c.status === "active");
@@ -106,6 +108,33 @@ export function DashboardPage() {
           {active.length > 0 && <LiveGrid cameras={active} layout={layout} />}
         </section>
 
+        <div className="space-y-5">
+        <aside className="rounded-xl border border-line bg-card p-4">
+          <div className="flex items-baseline justify-between">
+            <h2 className="text-sm font-semibold text-slate-200">Deteksi terbaru</h2>
+            <Link to="/events" className="text-xs text-primary hover:underline">Semua</Link>
+          </div>
+          {detections.data && detections.data.length === 0 && (
+            <p className="mt-2 text-sm text-muted">Belum ada deteksi AI.</p>
+          )}
+          <ul className="mt-2 space-y-2">
+            {(detections.data ?? []).map((ev) => (
+              <li key={ev.id}>
+                <Link to="/events" className="flex items-center gap-2.5 rounded-lg hover:bg-card-hover">
+                  <img src={api.eventThumbUrl(ev.id)} alt="" loading="lazy"
+                    className="h-10 w-16 shrink-0 rounded bg-black object-cover" />
+                  <span className="min-w-0 text-sm">
+                    <span className={`rounded px-1.5 py-0.5 text-[11px] font-semibold ${CATEGORY_TONE[ev.category]}`}>
+                      {labelText(ev.label)}
+                    </span>
+                    <span className="ml-1.5 text-slate-200">{ev.camera_name}</span>
+                    <span className="block text-xs text-muted">{relativeTime(new Date(ev.start * 1000).toISOString())}</span>
+                  </span>
+                </Link>
+              </li>
+            ))}
+          </ul>
+        </aside>
         <aside className="rounded-xl border border-line bg-card p-4">
           <h2 className="text-sm font-semibold text-slate-200">Aktivitas terbaru</h2>
           {activity.data && activity.data.length === 0 && (
@@ -117,6 +146,7 @@ export function DashboardPage() {
             ))}
           </ul>
         </aside>
+        </div>
       </div>
     </div>
   );
