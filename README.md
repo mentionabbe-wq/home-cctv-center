@@ -6,10 +6,10 @@ kendaraan, hewan). Dibangun di atas **Frigate** (dengan **go2rtc** bawaan dan
 FFmpeg), backend **FastAPI**, dan frontend **React + TypeScript + Tailwind**.
 Akses jarak jauh hanya lewat **Tailscale**.
 
-> Status: **Fase 2** — backend lengkap: login & RBAC, API kamera dengan uji
-> kompatibilitas (RTSP/ONVIF/go2rtc), generator config Frigate, deteksi
-> kamera offline, audit log, backup. UI kelola kamera menyusul di Fase 3.
-> Lihat [Peta jalan](#peta-jalan).
+> Status: **Fase 3** — dashboard live (grid 1/2/4, layar penuh, status
+> online/offline & REC), wizard tambah kamera dengan uji kompatibilitas,
+> kelola pengguna/audit/backup, System Monitoring (FPS kamera, detektor, HDD).
+> Rekaman/playback menyusul di Fase 4. Lihat [Peta jalan](#peta-jalan).
 
 ## Arsitektur
 
@@ -176,9 +176,24 @@ Folder data mengikuti konvensi CasaOS: `/DATA/AppData/home-cctv-center`.
 - Kamera: [docs/CAMERAS.md](docs/CAMERAS.md) — isolasi kamera di VLAN/SSID
   terpisah sangat disarankan.
 
+## Live view
+
+- Pemutar MSE langsung dari go2rtc bawaan Frigate lewat
+  `/live/mse/api/ws?src=<nama-stream>`. nginx memeriksa sesi login dan bahwa
+  nama stream milik kamera aktif sebelum koneksi diteruskan. Browser hanya
+  mengenal nama stream, tidak pernah URL/kredensial kamera.
+- Grid memakai **sub stream** (hemat CPU & data); tombol **HD** atau layar
+  penuh beralih ke main stream. Tanpa transcoding.
+- Stream otomatis diputus saat tile tidak terlihat atau aplikasi di latar
+  belakang, dan tersambung ulang otomatis (2→30 detik) bila terputus.
+- iPhone: Safari 17.1+ memakai ManagedMediaSource. Browser tanpa MSE
+  menampilkan snapshot yang diperbarui tiap 2 detik. Layar penuh di iPhone
+  memakai mode layar penuh halaman (Safari tidak mengizinkan fullscreen elemen).
+
 ## Menambah kamera (wizard onboarding)
 
-UI wizard dibangun di Fase 3; API-nya sudah tersedia sekarang:
+Menu **Camera Management → Tambah kamera**: pilih merek → isi koneksi →
+uji kompatibilitas → aktifkan. Endpoint di baliknya:
 
 | Langkah | Endpoint | Peran |
 |---|---|---|
@@ -237,7 +252,7 @@ docker-compose.yml, docker-compose.igpu.yml, .env.example
 |---|---|---|
 | 1 | Struktur, Docker Compose, Frigate + go2rtc, sistem berjalan | ✅ |
 | 2 | FastAPI: auth (login, sesi, RBAC, audit), API kamera, uji kompatibilitas, enkripsi kredensial, generator config Frigate, deteksi offline, backup | ✅ |
-| 3 | Dashboard React: grid live 1/2/4, fullscreen, status kamera, monitoring, UI kelola kamera + wizard, UI pengguna & audit | ⏳ |
+| 3 | Dashboard React: grid live 1/2/4, fullscreen, status kamera, monitoring, UI kelola kamera + wizard, UI pengguna & audit | ✅ |
 | 4 | Rekaman 24/7, playback (kalender/timeline), retensi 7 hari, manajemen storage | ⏳ |
 | 5 | Deteksi gerak & AI (OpenVINO), toggle AI, riwayat event & snapshot | ⏳ |
 | 6 | Polish mobile/iPhone, akses jarak jauh, pengujian keamanan | ⏳ |

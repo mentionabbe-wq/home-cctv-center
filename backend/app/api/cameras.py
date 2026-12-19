@@ -12,7 +12,8 @@ import asyncio
 import json
 import sqlite3
 
-from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
+import httpx
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, status
 
 from app.core.deps import client_ip, get_db, require_admin, require_operator, require_viewer
 from app.core.crypto import CredentialError
@@ -63,6 +64,27 @@ def get_camera(
     conn: sqlite3.Connection = Depends(get_db),
 ) -> CameraOut:
     return camera_service.to_out(conn, _row_or_404(conn, camera_id))
+
+
+@router.get("/{camera_id}/snapshot")
+async def camera_snapshot(
+    camera_id: int,
+    request: Request,
+    h: int = Query(360, ge=120, le=1080),
+    _: CurrentUser = Depends(require_viewer),
+    conn: sqlite3.Connection = Depends(get_db),
+) -> Response:
+    """Gambar terbaru kamera aktif (fallback live view & thumbnail), diproksikan dari Frigate."""
+    row = _row_or_404(conn, camera_id)
+    if row["status"] != "active":
+        raise HTTPException(status.HTTP_409_CONFLICT, "Kamera belum aktif")
+    try:
+        data = await request.app.state.frigate.latest_jpg(row["slug"], h)
+    except httpx.HTTPError:
+        raise HTTPException(status.HTTP_502_BAD_GATEWAY, "Frigate tidak terjangkau") from None
+    if data is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Belum ada gambar dari kamera")
+    return Response(content=data, media_type="image/jpeg")
 
 
 @router.post("", response_model=CameraOut, status_code=status.HTTP_201_CREATED)

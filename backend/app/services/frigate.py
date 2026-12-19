@@ -53,6 +53,16 @@ class FrigateClient:
             raise ValueError("Format /api/stats Frigate tidak dikenal")
         return data
 
+    async def latest_jpg(self, camera: str, height: int) -> bytes | None:
+        """Snapshot terbaru kamera (JPEG) — None bila Frigate belum punya frame."""
+        resp = await self._client.get(f"/api/{camera}/latest.jpg", params={"h": height})
+        if resp.status_code == 404:
+            return None
+        resp.raise_for_status()
+        if not resp.headers.get("content-type", "").startswith("image/"):
+            return None
+        return resp.content
+
     async def save_config(self, yaml_text: str) -> tuple[int, str]:
         """Kirim config ke Frigate: divalidasi Frigate, disimpan, lalu Frigate restart.
 

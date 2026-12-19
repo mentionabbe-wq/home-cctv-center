@@ -69,6 +69,10 @@ class FakeFrigate:
     async def restart(self) -> None:
         return None
 
+    async def latest_jpg(self, camera: str, height: int) -> bytes | None:
+        self.last_snapshot = (camera, height)
+        return b"\xff\xd8\xff\xe0fake-jpeg"
+
     async def go2rtc_add_stream(self, name: str, src: str) -> None:
         return None
 

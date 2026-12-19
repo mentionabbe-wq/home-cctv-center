@@ -5,7 +5,7 @@ from __future__ import annotations
 import asyncio
 import sqlite3
 
-from fastapi import APIRouter, Depends, HTTPException, Request, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 from fastapi.responses import FileResponse
 
 from app.core.config import APP_VERSION
@@ -13,6 +13,7 @@ from app.core.deps import client_ip, get_db, require_admin, require_viewer
 from app.services import audit
 from app.services import backup as backup_service
 from app.services import cameras as camera_service
+from app.services import frigate_stats
 from app.services.auth import CurrentUser
 from app.services.storage import disk_usage
 
@@ -55,6 +56,41 @@ async def system_status(
         "thresholds": {"warn": settings.storage_warn_percent,
                        "critical": settings.storage_critical_percent},
     }
+
+
+_ACTIVITY_ACTIONS = ("camera.online", "camera.offline", "camera.activate", "camera.disable",
+                     "camera.create", "camera.delete")
+
+
+@router.get("/activity")
+def recent_activity(
+    limit: int = Query(15, ge=1, le=50),
+    _: CurrentUser = Depends(require_viewer),
+    conn: sqlite3.Connection = Depends(get_db),
+) -> list[dict]:
+    """Aktivitas kamera terbaru untuk dashboard (tanpa detail sensitif, boleh dilihat viewer)."""
+    marks = ",".join("?" * len(_ACTIVITY_ACTIONS))
+    rows = conn.execute(
+        f"SELECT a.id, a.ts, a.action, a.target, a.username, a.success, c.name AS camera_name"
+        f" FROM audit_log a LEFT JOIN cameras c ON c.slug = a.target"
+        f" WHERE a.action IN ({marks}) ORDER BY a.id DESC LIMIT ?",
+        (*_ACTIVITY_ACTIONS, limit),
+    ).fetchall()
+    return [{**dict(r), "success": bool(r["success"])} for r in rows]
+
+
+@router.get("/frigate")
+async def frigate_summary(
+    request: Request,
+    _: CurrentUser = Depends(require_viewer),
+    conn: sqlite3.Connection = Depends(get_db),
+) -> dict:
+    slugs = {r["slug"]: r["name"] for r in camera_service.list_rows(conn, "active")}
+    try:
+        stats = await request.app.state.frigate.stats()
+    except Exception:  # noqa: BLE001 — Frigate mati/restart
+        return {"reachable": False}
+    return {"reachable": True, **frigate_stats.summarize(stats, slugs)}
 
 
 @router.get("/backups")

@@ -3,14 +3,24 @@ import { Layout } from "./components/Layout";
 import { NAV_ITEMS } from "./components/navigation";
 import { RequireAuth } from "./components/RequireAuth";
 import { AuthProvider } from "./hooks/useAuth";
+import { CameraDetailPage } from "./pages/CameraDetailPage";
+import { CameraNewPage } from "./pages/CameraNewPage";
+import { CamerasPage } from "./pages/CamerasPage";
 import { ChangePasswordPage } from "./pages/ChangePasswordPage";
+import { DashboardPage } from "./pages/DashboardPage";
+import { LivePage } from "./pages/LivePage";
 import { LoginPage } from "./pages/LoginPage";
 import { NotFoundPage } from "./pages/NotFoundPage";
+import { SettingsPage } from "./pages/SettingsPage";
 import { SystemMonitoringPage } from "./pages/SystemMonitoringPage";
 import { UpcomingPage } from "./pages/UpcomingPage";
 
 const BUILT: Record<string, React.ReactNode> = {
+  "/": <DashboardPage />,
+  "/live": <LivePage />,
+  "/cameras": <CamerasPage />,
   "/system": <SystemMonitoringPage />,
+  "/settings": <SettingsPage />,
 };
 
 export function App() {
@@ -29,6 +39,8 @@ export function App() {
                   element={BUILT[item.to] ?? <UpcomingPage item={item} />}
                 />
               ))}
+              <Route path="/cameras/new" element={<CameraNewPage />} />
+              <Route path="/cameras/:id" element={<CameraDetailPage />} />
               <Route path="*" element={<NotFoundPage />} />
             </Route>
           </Route>

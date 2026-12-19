@@ -74,6 +74,176 @@ export interface Me {
   must_change_password: boolean;
 }
 
+export type CameraStatus = "draft" | "tested" | "active" | "disabled";
+export type SourceType = "rtsp" | "onvif" | "tapo" | "tuya";
+export type Brand = "tplink" | "bardi" | "other";
+
+export interface TestStep {
+  key: string;
+  label: string;
+  ok: boolean | null;
+  detail: string;
+}
+
+export interface TestReport {
+  success: boolean;
+  summary: string;
+  steps: TestStep[];
+  warnings: string[];
+  streams: Record<"main" | "sub", { path: string | null; resolution: string | null; codec: string | null }>;
+}
+
+export interface Camera {
+  id: number;
+  slug: string;
+  name: string;
+  brand: Brand;
+  model: string | null;
+  host: string;
+  source_type: SourceType;
+  rtsp_port: number;
+  onvif_port: number | null;
+  main_path: string | null;
+  sub_path: string | null;
+  has_credentials: boolean;
+  status: CameraStatus;
+  record_enabled: boolean;
+  detect_enabled: boolean;
+  main_resolution: string | null;
+  sub_resolution: string | null;
+  main_codec: string | null;
+  sub_codec: string | null;
+  last_test_at: string | null;
+  last_test_result: TestReport | null;
+  streams: { main: string; sub: string | null };
+  health: {
+    online: boolean | null;
+    last_online_at: string | null;
+    last_change_at: string | null;
+    fps: number | null;
+    detail: string | null;
+  };
+  created_at: string;
+  updated_at: string;
+}
+
+export interface TuyaParams {
+  mode: "cloud" | "smart";
+  host: string;
+  device_id: string;
+  uid?: string;
+  client_id?: string;
+  client_secret?: string;
+  email?: string;
+  password?: string;
+}
+
+export interface CameraInput {
+  name?: string;
+  brand?: Brand;
+  model?: string | null;
+  host?: string;
+  source_type?: SourceType;
+  rtsp_port?: number;
+  onvif_port?: number | null;
+  main_path?: string | null;
+  sub_path?: string | null;
+  username?: string;
+  password?: string;
+  tuya?: TuyaParams;
+  record_enabled?: boolean;
+  detect_enabled?: boolean;
+  clear_credentials?: boolean;
+}
+
+export interface ApplyResult {
+  applied: boolean;
+  method: string;
+  message: string;
+}
+
+export interface CameraAction {
+  camera: Camera;
+  frigate: ApplyResult | null;
+}
+
+export interface SystemStatus {
+  version: string;
+  frigate: { reachable: boolean; version: string | null };
+  cameras: { total: number; active: number; online: number; offline: number; draft: number; disabled: number };
+  storage: {
+    available: boolean;
+    total_bytes: number;
+    used_bytes: number;
+    free_bytes: number;
+    used_percent: number;
+    is_mount_point: boolean;
+    same_device_as_data: boolean;
+    level: "ok" | "warning" | "critical" | "unknown";
+  };
+  retention_days: number;
+  thresholds: { warn: number; critical: number };
+}
+
+export interface ActivityItem {
+  id: number;
+  ts: string;
+  action: string;
+  target: string | null;
+  username: string | null;
+  success: boolean;
+  camera_name: string | null;
+}
+
+export interface FrigateSummary {
+  reachable: boolean;
+  version?: string | null;
+  uptime_seconds?: number | null;
+  system_cpu_percent?: number | null;
+  cameras?: {
+    slug: string;
+    name: string;
+    camera_fps: number | null;
+    process_fps: number | null;
+    detection_fps: number | null;
+    skipped_fps: number | null;
+  }[];
+  detectors?: { name: string; inference_speed_ms: number | null }[];
+  gpus?: { name: string; gpu_percent: number | null; mem_percent: number | null }[];
+}
+
+export interface User {
+  id: number;
+  username: string;
+  role: Role;
+  is_active: boolean;
+  must_change_password: boolean;
+  last_login_at: string | null;
+  created_at: string | null;
+}
+
+export interface AuditEntry {
+  id: number;
+  ts: string;
+  user_id: number | null;
+  username: string | null;
+  action: string;
+  target: string | null;
+  detail: unknown;
+  ip_address: string | null;
+  success: boolean;
+}
+
+export interface Backup {
+  name: string;
+  size_bytes: number;
+  created_at: string;
+}
+
+const patch = <T>(path: string, body: unknown) =>
+  request<T>(path, { method: "PATCH", body: JSON.stringify(body) });
+const del = (path: string) => request<void>(path, { method: "DELETE" });
+
 export const api = {
   readiness: () => request<Readiness>("/api/health/ready"),
   me: () => request<Me>("/api/auth/me"),
@@ -81,4 +251,32 @@ export const api = {
   logout: () => post<void>("/api/auth/logout"),
   changePassword: (current_password: string, new_password: string) =>
     post<void>("/api/auth/change-password", { current_password, new_password }),
+
+  cameras: () => request<Camera[]>("/api/cameras"),
+  camera: (id: number) => request<Camera>(`/api/cameras/${id}`),
+  createCamera: (body: CameraInput) => post<Camera>("/api/cameras", body),
+  updateCamera: (id: number, body: CameraInput) => patch<CameraAction>(`/api/cameras/${id}`, body),
+  deleteCamera: (id: number) => del(`/api/cameras/${id}`),
+  testCamera: (id: number) => post<{ camera: Camera; report: TestReport }>(`/api/cameras/${id}/test`),
+  activateCamera: (id: number) => post<CameraAction>(`/api/cameras/${id}/activate`),
+  disableCamera: (id: number) => post<CameraAction>(`/api/cameras/${id}/disable`),
+  snapshotUrl: (id: number, h = 360) => `/api/cameras/${id}/snapshot?h=${h}`,
+
+  systemStatus: () => request<SystemStatus>("/api/system/status"),
+  activity: (limit = 10) => request<ActivityItem[]>(`/api/system/activity?limit=${limit}`),
+  frigateSummary: () => request<FrigateSummary>("/api/system/frigate"),
+
+  users: () => request<User[]>("/api/users"),
+  createUser: (body: { username: string; password: string; role: Role }) => post<User>("/api/users", body),
+  updateUser: (id: number, body: { role?: Role; is_active?: boolean }) => patch<User>(`/api/users/${id}`, body),
+  resetPassword: (id: number, new_password: string) =>
+    post<void>(`/api/users/${id}/reset-password`, { new_password }),
+  deleteUser: (id: number) => del(`/api/users/${id}`),
+  audit: (limit: number, offset: number, action?: string) =>
+    request<{ items: AuditEntry[]; total: number }>(
+      `/api/audit?limit=${limit}&offset=${offset}${action ? `&action=${encodeURIComponent(action)}` : ""}`,
+    ),
+  backups: () => request<Backup[]>("/api/system/backups"),
+  createBackup: () => post<{ name: string; size_bytes: number }>("/api/system/backups"),
+  backupUrl: (name: string) => `/api/system/backups/${encodeURIComponent(name)}`,
 };
