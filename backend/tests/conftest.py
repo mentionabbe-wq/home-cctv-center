@@ -55,6 +55,11 @@ class FakeFrigate:
         self.save_status = 200
         self.save_message = ""
         self.stats_data: dict[str, Any] = {"cameras": {}}
+        self.segments: list[dict[str, Any]] = []
+        self.summary: Any = []
+        self.storage: dict[str, Any] = {}
+        self.clip_status = 200
+        self.clip_calls: list[tuple[str, float, float]] = []
 
     async def status(self) -> FrigateStatus:
         return FrigateStatus(reachable=True, version="0.18.4-test")
@@ -72,6 +77,35 @@ class FakeFrigate:
     async def latest_jpg(self, camera: str, height: int) -> bytes | None:
         self.last_snapshot = (camera, height)
         return b"\xff\xd8\xff\xe0fake-jpeg"
+
+    async def recordings(self, camera: str, after: float, before: float) -> list[dict[str, Any]]:
+        return [s for s in self.segments if s["end_time"] > after and s["start_time"] < before]
+
+    async def recordings_summary(self, camera: str, timezone: str) -> Any:
+        return self.summary
+
+    async def recordings_storage(self) -> dict[str, Any]:
+        return self.storage
+
+    def stream_clip(self, camera: str, start: float, end: float) -> Any:
+        self.clip_calls.append((camera, start, end))
+        fake = self
+
+        class _Resp:
+            status_code = fake.clip_status
+            headers = {"content-length": "8"}
+
+            async def aiter_bytes(self, size: int):
+                yield b"mp4-data"
+
+        class _Ctx:
+            async def __aenter__(self):
+                return _Resp()
+
+            async def __aexit__(self, *a):
+                return None
+
+        return _Ctx()
 
     async def go2rtc_add_stream(self, name: str, src: str) -> None:
         return None

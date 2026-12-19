@@ -1,3 +1,4 @@
+import { lazy, Suspense } from "react";
 import { BrowserRouter, Route, Routes } from "react-router";
 import { Layout } from "./components/Layout";
 import { NAV_ITEMS } from "./components/navigation";
@@ -11,14 +12,26 @@ import { DashboardPage } from "./pages/DashboardPage";
 import { LivePage } from "./pages/LivePage";
 import { LoginPage } from "./pages/LoginPage";
 import { NotFoundPage } from "./pages/NotFoundPage";
+import { RecordingsPage } from "./pages/RecordingsPage";
 import { SettingsPage } from "./pages/SettingsPage";
+import { StoragePage } from "./pages/StoragePage";
 import { SystemMonitoringPage } from "./pages/SystemMonitoringPage";
 import { UpcomingPage } from "./pages/UpcomingPage";
+
+// Playback memuat hls.js (~400 KB): dipisah agar halaman lain tetap ringan di HP.
+const PlaybackPage = lazy(() => import("./pages/PlaybackPage").then((m) => ({ default: m.PlaybackPage })));
 
 const BUILT: Record<string, React.ReactNode> = {
   "/": <DashboardPage />,
   "/live": <LivePage />,
+  "/playback": (
+    <Suspense fallback={<p className="text-sm text-muted">Memuat…</p>}>
+      <PlaybackPage />
+    </Suspense>
+  ),
+  "/recordings": <RecordingsPage />,
   "/cameras": <CamerasPage />,
+  "/storage": <StoragePage />,
   "/system": <SystemMonitoringPage />,
   "/settings": <SettingsPage />,
 };

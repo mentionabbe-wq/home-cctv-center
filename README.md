@@ -6,10 +6,10 @@ kendaraan, hewan). Dibangun di atas **Frigate** (dengan **go2rtc** bawaan dan
 FFmpeg), backend **FastAPI**, dan frontend **React + TypeScript + Tailwind**.
 Akses jarak jauh hanya lewat **Tailscale**.
 
-> Status: **Fase 3** — dashboard live (grid 1/2/4, layar penuh, status
-> online/offline & REC), wizard tambah kamera dengan uji kompatibilitas,
-> kelola pengguna/audit/backup, System Monitoring (FPS kamera, detektor, HDD).
-> Rekaman/playback menyusul di Fase 4. Lihat [Peta jalan](#peta-jalan).
+> Status: **Fase 4** — dashboard live, wizard kamera, pengguna/audit/backup,
+> rekaman 24/7 dengan playback (timeline 24 jam & 1 jam, kecepatan 0,5–8×,
+> unduh MP4, snapshot), status rekaman & manajemen storage dengan perkiraan
+> kapasitas. Deteksi AI menyusul di Fase 5. Lihat [Peta jalan](#peta-jalan).
 
 ## Arsitektur
 
@@ -155,6 +155,25 @@ Folder data mengikuti konvensi CasaOS: `/DATA/AppData/home-cctv-center`.
   berjalan. Karena itu aplikasi memberi peringatan pada 85% dan 95%
   (`STORAGE_WARN_PERCENT`, `STORAGE_CRITICAL_PERCENT`). Pastikan kapasitas
   HDD cukup (lihat tabel di atas).
+- Halaman **Storage Management** menghitung kebutuhan retensi dari bitrate
+  rekaman per kamera (data Frigate) dan memberi tahu bila HDD tidak cukup untuk
+  7 hari, berikut perkiraan berapa hari yang muat.
+- Aplikasi ini **tidak punya fitur hapus rekaman**: semua penghapusan dilakukan
+  Frigate sesuai retensi. Menghapus/menonaktifkan kamera tidak menghapus
+  rekamannya.
+
+## Playback
+
+- Menu **Recordings**: status rekaman per kamera (sedang merekam, segmen
+  terakhir, jumlah hari tersimpan) dan pencarian per kamera/tanggal/jam.
+- Menu **Playback**: pilih kamera dan tanggal, klik timeline 24 jam atau 1 jam.
+  Bagian tanpa rekaman (kamera mati/offline) dilewati otomatis; jam di layar
+  tetap jam asli kejadian.
+- Video diputar sebagai HLS dari Frigate (`/vod/...`) tanpa transcoding. nginx
+  memeriksa setiap request ke backend: sesi login, kamera terdaftar, rentang
+  maks 3 jam. Endpoint Frigate lain tidak bisa dijangkau.
+- **Unduh**: MP4 1–30 menit mulai posisi saat ini (dipotong Frigate, tercatat
+  di audit log). **Snapshot**: PNG dari frame yang sedang tampil.
 
 ## Keamanan
 
@@ -231,6 +250,8 @@ pytest
 cd frontend
 npm install
 npm run dev        # proxy /api ke http://127.0.0.1:8000
+# Opsional: FRIGATE_DEV_URL=http://<frigate>:5000 npm run dev
+# meneruskan /vod & /live ke Frigate TANPA cek sesi — hanya untuk dev lokal.
 npm run build
 ```
 
@@ -253,6 +274,6 @@ docker-compose.yml, docker-compose.igpu.yml, .env.example
 | 1 | Struktur, Docker Compose, Frigate + go2rtc, sistem berjalan | ✅ |
 | 2 | FastAPI: auth (login, sesi, RBAC, audit), API kamera, uji kompatibilitas, enkripsi kredensial, generator config Frigate, deteksi offline, backup | ✅ |
 | 3 | Dashboard React: grid live 1/2/4, fullscreen, status kamera, monitoring, UI kelola kamera + wizard, UI pengguna & audit | ✅ |
-| 4 | Rekaman 24/7, playback (kalender/timeline), retensi 7 hari, manajemen storage | ⏳ |
+| 4 | Rekaman 24/7, playback (kalender/timeline), retensi 7 hari, manajemen storage | ✅ |
 | 5 | Deteksi gerak & AI (OpenVINO), toggle AI, riwayat event & snapshot | ⏳ |
 | 6 | Polish mobile/iPhone, akses jarak jauh, pengujian keamanan | ⏳ |

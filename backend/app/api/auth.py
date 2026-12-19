@@ -7,6 +7,7 @@ stream: harus login DAN nama stream (?src=) milik kamera aktif.
 
 from __future__ import annotations
 
+import re
 import sqlite3
 from urllib.parse import parse_qs, urlsplit
 
@@ -141,5 +142,38 @@ def verify_stream_access(
     query = parse_qs(urlsplit(original).query)
     sources = query.get("src", [])
     if len(sources) != 1 or sources[0] not in camera_service.active_stream_names(conn):
+        return Response(status_code=status.HTTP_403_FORBIDDEN)
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+_VOD_RE = re.compile(r"^/vod/([a-z0-9][a-z0-9_]{1,39})/start/(\d+(?:\.\d+)?)/end/(\d+(?:\.\d+)?)/[A-Za-z0-9._-]+$")
+MAX_VOD_WINDOW = 3 * 3600
+
+
+@router.get("/verify-vod", status_code=status.HTTP_204_NO_CONTENT)
+def verify_vod_access(
+    request: Request,
+    conn: sqlite3.Connection = Depends(get_db),
+    settings: Settings = Depends(get_settings_dep),
+) -> Response:
+    """Dipanggil nginx untuk playback HLS /vod/<kamera>/start/<t>/end/<t>/<file>.
+
+    Hanya kamera yang terdaftar (aktif/nonaktif) dan rentang maksimal 3 jam;
+    endpoint Frigate lain di bawah /vod tidak bisa dijangkau lewat pola ini.
+    """
+    user = auth_service.resolve_session(
+        conn, request.cookies.get(SESSION_COOKIE, ""), settings.session_ttl_minutes
+    )
+    if user is None or user.must_change_password:
+        return Response(status_code=status.HTTP_401_UNAUTHORIZED)
+    path = urlsplit(request.headers.get("x-original-uri", "")).path
+    m = _VOD_RE.match(path)
+    if not m or ".." in path:
+        return Response(status_code=status.HTTP_403_FORBIDDEN)
+    slug, start, end = m.group(1), float(m.group(2)), float(m.group(3))
+    if end <= start or end - start > MAX_VOD_WINDOW:
+        return Response(status_code=status.HTTP_403_FORBIDDEN)
+    row = conn.execute("SELECT status FROM cameras WHERE slug = ?", (slug,)).fetchone()
+    if row is None or row["status"] not in ("active", "disabled"):
         return Response(status_code=status.HTTP_403_FORBIDDEN)
     return Response(status_code=status.HTTP_204_NO_CONTENT)

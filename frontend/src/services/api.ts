@@ -240,6 +240,40 @@ export interface Backup {
   created_at: string;
 }
 
+export interface Segment {
+  start: number;
+  end: number;
+  motion: number;
+  objects: number;
+}
+
+export interface RecordingCameraStatus {
+  camera_id: number;
+  slug: string;
+  name: string;
+  status: CameraStatus;
+  record_enabled: boolean;
+  recording: boolean;
+  last_segment_end: number | null;
+  days: number | null;
+  oldest_day: string | null;
+  error: string | null;
+}
+
+export interface StorageInfo {
+  disk: SystemStatus["storage"];
+  retention_days: number;
+  cameras: { slug: string; name: string; usage_bytes: number | null; daily_bytes: number | null }[];
+  recordings_bytes: number | null;
+  daily_bytes: number | null;
+  needed_for_retention_bytes: number | null;
+  days_until_full: number | null;
+  retention_fits: boolean | null;
+  max_retention_days: number | null;
+  frigate_reachable: boolean;
+  thresholds: { warn: number; critical: number };
+}
+
 const patch = <T>(path: string, body: unknown) =>
   request<T>(path, { method: "PATCH", body: JSON.stringify(body) });
 const del = (path: string) => request<void>(path, { method: "DELETE" });
@@ -261,6 +295,16 @@ export const api = {
   activateCamera: (id: number) => post<CameraAction>(`/api/cameras/${id}/activate`),
   disableCamera: (id: number) => post<CameraAction>(`/api/cameras/${id}/disable`),
   snapshotUrl: (id: number, h = 360) => `/api/cameras/${id}/snapshot?h=${h}`,
+
+  segments: (id: number, after: number, before: number) =>
+    request<Segment[]>(`/api/recordings/${id}/segments?after=${after}&before=${before}`),
+  recordingDays: (id: number) => request<string[]>(`/api/recordings/${id}/days`),
+  recordingStatus: () => request<{ retention_days: number; cameras: RecordingCameraStatus[] }>("/api/recordings/status"),
+  clipUrl: (id: number, start: number, end: number) =>
+    `/api/recordings/${id}/clip?start=${Math.floor(start)}&end=${Math.ceil(end)}`,
+  vodUrl: (slug: string, start: number, end: number) =>
+    `/vod/${slug}/start/${Math.floor(start)}/end/${Math.ceil(end)}/index.m3u8`,
+  storage: () => request<StorageInfo>("/api/storage"),
 
   systemStatus: () => request<SystemStatus>("/api/system/status"),
   activity: (limit = 10) => request<ActivityItem[]>(`/api/system/activity?limit=${limit}`),

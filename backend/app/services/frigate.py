@@ -63,6 +63,30 @@ class FrigateClient:
             return None
         return resp.content
 
+    async def _json(self, path: str, params: dict[str, Any] | None = None) -> Any:
+        resp = await self._client.get(path, params=params, timeout=httpx.Timeout(15.0, connect=3.0))
+        resp.raise_for_status()
+        return resp.json()
+
+    async def recordings(self, camera: str, after: float, before: float) -> list[dict[str, Any]]:
+        """Segmen rekaman (start_time/end_time epoch, motion, objects, segment_size MB)."""
+        data = await self._json(f"/api/{camera}/recordings", {"after": after, "before": before})
+        return data if isinstance(data, list) else []
+
+    async def recordings_summary(self, camera: str, timezone: str) -> Any:
+        return await self._json(f"/api/{camera}/recordings/summary", {"timezone": timezone})
+
+    async def recordings_storage(self) -> dict[str, Any]:
+        data = await self._json("/api/recordings/storage")
+        return data if isinstance(data, dict) else {}
+
+    def stream_clip(self, camera: str, start: float, end: float) -> Any:
+        """Context manager streaming MP4 (dipotong dari rekaman, tanpa transcoding)."""
+        return self._client.stream(
+            "GET", f"/api/{camera}/start/{start:.3f}/end/{end:.3f}/clip.mp4",
+            timeout=httpx.Timeout(300.0, connect=3.0),
+        )
+
     async def save_config(self, yaml_text: str) -> tuple[int, str]:
         """Kirim config ke Frigate: divalidasi Frigate, disimpan, lalu Frigate restart.
 
