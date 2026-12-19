@@ -111,8 +111,12 @@ lalu buka `https://localhost:8971`.
 
 ### CasaOS
 
-**Panduan langkah demi langkah dari laptop sampai iPhone:
-[docs/INSTALL-CASAOS.md](docs/INSTALL-CASAOS.md).**
+**Cara mudah:** CasaOS → App Store → Custom Install → Import isi
+[`casaos/docker-compose.yml`](casaos/docker-compose.yml) — tanpa upload kode,
+tanpa `.env`, tanpa build. Panduan: [docs/CASAOS-IMPORT.md](docs/CASAOS-IMPORT.md).
+
+**Cara manual** (kode di server, build sendiri):
+[docs/INSTALL-CASAOS.md](docs/INSTALL-CASAOS.md).
 
 - Jalankan perintah di atas lewat SSH. Container tampil di dashboard CasaOS,
   tetapi kelola hanya lewat `docker compose`/skrip — jangan Uninstall/Update

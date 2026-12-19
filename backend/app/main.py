@@ -16,6 +16,7 @@ from app.core import database
 from app.core.config import APP_VERSION, Settings, get_settings
 from app.core.crypto import CredentialCipher
 from app.core.logging import setup_logging
+from app.core.secrets_store import ensure_secrets, generate_admin_password
 from app.services import auth as auth_service
 from app.services.frigate import FrigateClient
 from app.services.monitor import BackgroundTasks
@@ -37,6 +38,7 @@ def create_app(
 ) -> FastAPI:
     settings = settings or get_settings()
     setup_logging(settings.log_level)
+    settings = ensure_secrets(settings)
 
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
@@ -44,7 +46,13 @@ def create_app(
         if applied:
             log.info("Migrasi diterapkan: %s", ", ".join(applied))
         with database.session(settings.database_path) as conn:
-            auth_service.bootstrap_admin(conn, settings.admin_username, settings.admin_password)
+            password = settings.admin_password
+            if not password and not auth_service.has_users(conn):
+                password = generate_admin_password(settings)
+                log.warning("Akun admin awal: username '%s', password '%s' (juga di %s). "
+                            "Wajib diganti saat login pertama.", settings.admin_username, password,
+                            settings.data_dir / "ADMIN-PASSWORD-AWAL.txt")
+            auth_service.bootstrap_admin(conn, settings.admin_username, password)
 
         state = app.state
         state.settings = settings

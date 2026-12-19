@@ -21,6 +21,11 @@ RUN pip install -r requirements.txt
 
 COPY backend/app ./app
 COPY database/migrations ./database/migrations
+# Template config Frigate + skrip penyiapan folder (dipakai service "init"
+# pada instalasi CasaOS yang tidak memiliki salinan repo di server).
+COPY frigate/config.yml ./frigate-template/config.yml
+COPY backend/docker/init-dirs.sh /usr/local/bin/init-dirs.sh
+RUN chmod 755 /usr/local/bin/init-dirs.sh
 
 # Jalankan sebagai user non-root UID 1000. Service frigate-init men-chown
 # folder data backend ke UID ini sebelum backend start.

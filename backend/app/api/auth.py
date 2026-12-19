@@ -15,6 +15,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 
 from app.core import database, security
 from app.core.config import Settings
+from app.core.secrets_store import remove_admin_password_file
 from app.core.deps import (
     SESSION_COOKIE,
     client_ip,
@@ -110,6 +111,7 @@ def change_password(
     request: Request,
     user: CurrentUser = Depends(current_user_allow_password_change),
     conn: sqlite3.Connection = Depends(get_db),
+    settings: Settings = Depends(get_settings_dep),
 ) -> Response:
     row = conn.execute("SELECT password_hash FROM users WHERE id = ?", (user.id,)).fetchone()
     ip = client_ip(request)
@@ -128,6 +130,8 @@ def change_password(
         # Sesi lain (perangkat lain) dicabut; sesi ini tetap.
         auth_service.revoke_user_sessions(conn, user.id, except_hash=user.session_hash)
     audit.record(conn, "auth.password_change", user_id=user.id, username=user.username, ip=ip)
+    if user.username == settings.admin_username:
+        remove_admin_password_file(settings)
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 

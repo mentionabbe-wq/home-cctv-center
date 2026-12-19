@@ -3,5 +3,7 @@
 !backend/requirements.txt
 !backend/app/**
 !database/migrations/**
+!frigate/config.yml
+!backend/docker/init-dirs.sh
 **/__pycache__
 **/*.pyc

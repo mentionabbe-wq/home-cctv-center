@@ -20,9 +20,11 @@ APP_VERSION = "0.1.0"
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=None, extra="ignore", case_sensitive=False)
 
-    # Rahasia
-    secret_key: str = Field(min_length=32)
-    credential_key: str
+    # Rahasia. Boleh kosong: backend lalu membuatnya sekali dan menyimpannya di
+    # DATA_DIR/secrets.json (izin 600), sehingga instalasi lewat CasaOS tidak
+    # memerlukan .env. Nilai dari environment selalu diutamakan.
+    secret_key: str = ""
+    credential_key: str = ""
 
     # Akun admin pertama (dipakai Fase 2 saat DB kosong)
     admin_username: str = "admin"
@@ -51,9 +53,18 @@ class Settings(BaseSettings):
     log_level: str = "INFO"
     tz: str = "Asia/Jakarta"
 
+    @field_validator("secret_key")
+    @classmethod
+    def _strong_secret(cls, value: str) -> str:
+        if value and len(value) < 32:
+            raise ValueError("SECRET_KEY minimal 32 karakter (atau kosongkan agar dibuat otomatis)")
+        return value
+
     @field_validator("credential_key")
     @classmethod
     def _valid_fernet_key(cls, value: str) -> str:
+        if not value:
+            return value
         try:
             raw = base64.urlsafe_b64decode(value.encode())
         except (binascii.Error, ValueError) as exc:

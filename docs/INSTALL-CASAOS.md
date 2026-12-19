@@ -1,4 +1,8 @@
-# Instalasi di CasaOS — langkah demi langkah
+# Instalasi di CasaOS — langkah demi langkah (cara manual)
+
+> **Lebih mudah:** impor satu file yml di CasaOS tanpa upload kode —
+> lihat [CASAOS-IMPORT.md](CASAOS-IMPORT.md). Panduan di bawah ini adalah cara
+> manual (kode di server, build sendiri, `.env`).
 
 Alur lengkap dari laptop Windows sampai CCTV bisa dibuka di iPhone dari luar
 rumah. Kerjakan berurutan; setiap tahap punya tanda **✔ Berhasil bila…**.
@@ -39,13 +43,13 @@ Buka PowerShell di laptop:
 
 ```powershell
 $desk = [Environment]::GetFolderPath("Desktop")
-git -C "C:\Users\diana\OneDrive\OneDrive 1\Documents\Cloude Project\home-cctv-center" archive --format=tar.gz --prefix=home-cctv-center/ -o "$desk\home-cctv-center.tar.gz" HEAD
+git -C "<folder-proyek-home-cctv-center>" archive --format=tar.gz --prefix=home-cctv-center/ -o "$desk\home-cctv-center.tar.gz" HEAD
 explorer.exe /select,"$desk\home-cctv-center.tar.gz"
 ```
 
 ✔ Berhasil bila: Explorer terbuka dengan `home-cctv-center.tar.gz` (±160 KB)
-terpilih di Desktop. Di laptop ini Desktop ada di OneDrive:
-`C:\Users\diana\OneDrive\OneDrive 1\Desktop`.
+terpilih di Desktop (bila Desktop disinkronkan OneDrive, letaknya di dalam
+folder OneDrive).
 
 ---
 

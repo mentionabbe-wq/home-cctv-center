@@ -305,3 +305,26 @@ def test_frontend_never_builds_rtsp_urls() -> None:
         text = f.read_text(encoding="utf-8")
         assert "rtsp://" not in text, f
         assert "localStorage.setItem(\"token" not in text, f
+
+
+def test_casaos_compose_is_safe_and_self_contained() -> None:
+    compose = yaml.safe_load((REPO_ROOT / "casaos" / "docker-compose.yml").read_text(encoding="utf-8"))
+    services = compose["services"]
+    assert set(services) == {"init", "frigate", "backend", "frontend"}
+    for name, svc in services.items():
+        assert "build" not in svc and "env_file" not in svc, name
+        assert not svc.get("privileged") and svc.get("network_mode") != "host", name
+        for p in svc.get("ports", []):
+            assert not re.search(r"(^|:)(5000|1984|8554|554)(:|$)", str(p)), (name, p)
+    assert services["frigate"]["ports"] == ["127.0.0.1:8971:8971"]
+    assert "ports" not in services["backend"]
+    assert services["backend"]["image"].startswith("ghcr.io/")
+    env = services["backend"]["environment"]
+    assert "SECRET_KEY" not in env and "CREDENTIAL_KEY" not in env and "ADMIN_PASSWORD" not in env
+    for name in ("backend", "frontend"):
+        assert services[name]["cap_drop"] == ["ALL"]
+    # Rekaman & data sama-sama di folder host yang konsisten antar service.
+    rec = {v.split(":")[0] for s in services.values() for v in s.get("volumes", [])
+           if isinstance(v, str) and v.split(":")[1] in ("/recordings", "/media/frigate")}
+    assert len(rec) == 1
+    assert compose["x-casaos"]["port_map"] == services["frontend"]["ports"][0].split(":")[0]

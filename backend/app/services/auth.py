@@ -145,6 +145,10 @@ def change_password(conn: sqlite3.Connection, user_id: int, new_password: str) -
     )
 
 
+def has_users(conn: sqlite3.Connection) -> bool:
+    return conn.execute("SELECT count(*) FROM users").fetchone()[0] > 0
+
+
 def bootstrap_admin(conn: sqlite3.Connection, username: str, password: str) -> bool:
     """Buat admin pertama bila belum ada pengguna sama sekali. True bila dibuat."""
     if conn.execute("SELECT count(*) FROM users").fetchone()[0] > 0:

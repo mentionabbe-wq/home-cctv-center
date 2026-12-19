@@ -39,6 +39,10 @@ if [[ -f "$work/frigate-config.yml" ]]; then
   install -m 600 -o 1000 -g 1000 "$work/frigate-config.yml" "$appdata/frigate/config.yml"
   ok "Config Frigate dipulihkan"
 fi
+if [[ -f "$work/secrets.json" ]]; then
+  install -m 600 -o 1000 -g 1000 "$work/secrets.json" "$appdata/backend/secrets.json"
+  ok "Kunci rahasia otomatis dipulihkan"
+fi
 if [[ -f "$work/env" ]] && ! cmp -s "$work/env" "$ENV_FILE"; then
   cp "$work/env" "$ENV_FILE.restored"
   chmod 600 "$ENV_FILE.restored"

@@ -344,7 +344,8 @@ function BackupSection() {
       }
     >
       <p className="mb-3 text-xs text-muted">
-        Berisi database (kamera, pengguna, audit) dan config Frigate. Backup otomatis tiap hari jam 03:00.
+        Berisi database (kamera, pengguna, audit), config Frigate, dan kunci enkripsi password kamera —
+        simpan di tempat aman. Backup otomatis tiap hari jam 03:00.
         Simpan salinannya di luar server. Rekaman video tidak termasuk.
       </p>
       {error && <Alert tone="error">{error}</Alert>}

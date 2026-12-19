@@ -1,0 +1,162 @@
+# HOME CCTV CENTER — file instalasi untuk CasaOS
+#
+# CasaOS → App Store → "Custom Install" (ikon +) → Import → tempel isi file ini
+# → Submit. Tidak perlu .env dan tidak ada build di server: image backend &
+# frontend sudah dibangun otomatis oleh GitHub Actions.
+#
+# Setelah terpasang:
+#   - Buka http://<IP-CasaOS>:8099
+#   - Password admin awal ada di file
+#     /DATA/AppData/home-cctv-center/backend/ADMIN-PASSWORD-AWAL.txt
+#     (atau di log container "cctv-backend"). Wajib diganti saat login pertama.
+#
+# Yang boleh diubah: port 8099, folder rekaman, RETENTION_DAYS, TZ.
+# Data aplikasi & rekaman ada di folder host (bind mount): update/ganti image
+# TIDAK menghapus data kamera maupun rekaman.
+
+name: home-cctv-center
+
+services:
+  # Menyiapkan folder data & config Frigate awal, lalu selesai (exit 0).
+  init:
+    image: ghcr.io/mentionabbe-wq/home-cctv-center-backend:latest
+    container_name: cctv-init
+    user: "0:0"
+    entrypoint: ["/usr/local/bin/init-dirs.sh"]
+    restart: "no"
+    volumes:
+      - /DATA/AppData/home-cctv-center:/appdata
+      # FOLDER REKAMAN. Ganti ke folder di HDD bila sudah ada (mis. /mnt/hdd/cctv);
+      # samakan juga di service "frigate" dan "backend".
+      - /DATA/AppData/home-cctv-center/recordings:/recordings
+
+  frigate:
+    image: ghcr.io/blakeblackshear/frigate:0.18.4
+    container_name: cctv-frigate
+    restart: unless-stopped
+    stop_grace_period: 30s
+    depends_on:
+      init:
+        condition: service_completed_successfully
+    shm_size: 256mb
+    environment:
+      TZ: Asia/Jakarta
+    volumes:
+      - /etc/localtime:/etc/localtime:ro
+      - /DATA/AppData/home-cctv-center/frigate:/config
+      - /DATA/AppData/home-cctv-center/recordings:/media/frigate
+      - type: tmpfs
+        target: /tmp/cache
+        tmpfs:
+          size: 1000000000
+    # Port API 5000, go2rtc 1984 & RTSP 8554 sengaja TIDAK dipublikasikan.
+    # UI admin Frigate (berautentikasi) hanya dari server itu sendiri.
+    ports:
+      - "127.0.0.1:8971:8971"
+    networks: [cctv]
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:5000/api/version >/dev/null || exit 1"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 180s
+    logging:
+      driver: json-file
+      options: { max-size: "10m", max-file: "3" }
+
+  backend:
+    image: ghcr.io/mentionabbe-wq/home-cctv-center-backend:latest
+    container_name: cctv-backend
+    restart: unless-stopped
+    depends_on:
+      init:
+        condition: service_completed_successfully
+    environment:
+      TZ: Asia/Jakarta
+      DATA_DIR: /data
+      FRIGATE_URL: http://frigate:5000
+      FRIGATE_CONFIG_PATH: /frigate-config/config.yml
+      RECORDINGS_PATH: /recordings
+      BACKUP_DIR: /backups
+      # Kunci rahasia & password admin awal dibuat otomatis saat pertama start
+      # (disimpan di folder data, izin 600). Tidak perlu diisi.
+      ADMIN_USERNAME: admin
+      # Lama rekaman disimpan (hari). Rekaman saat ini di disk sistem yang
+      # dipakai bersama aplikasi lain, jadi default 3 hari. Naikkan ke 7 setelah
+      # folder rekaman dipindah ke HDD tersendiri.
+      RETENTION_DAYS: "3"
+      STORAGE_WARN_PERCENT: "85"
+      STORAGE_CRITICAL_PERCENT: "95"
+      # Isi "true" setelah memakai HTTPS lewat `tailscale serve`.
+      COOKIE_SECURE: "false"
+      LOG_LEVEL: INFO
+    volumes:
+      - /DATA/AppData/home-cctv-center/backend:/data
+      - /DATA/AppData/home-cctv-center/frigate:/frigate-config
+      - /DATA/AppData/home-cctv-center/backups:/backups
+      - /DATA/AppData/home-cctv-center/recordings:/recordings:ro
+    networks: [cctv]
+    mem_limit: 512m
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: [ALL]
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8000/api/health', timeout=5).status == 200 else 1)"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 30s
+    logging:
+      driver: json-file
+      options: { max-size: "10m", max-file: "3" }
+
+  frontend:
+    image: ghcr.io/mentionabbe-wq/home-cctv-center-frontend:latest
+    container_name: cctv-frontend
+    restart: unless-stopped
+    depends_on:
+      backend:
+        condition: service_healthy
+    # Satu-satunya port aplikasi (login wajib). Jangan port-forward di router.
+    ports:
+      - "8099:8080"
+    networks: [cctv]
+    mem_limit: 128m
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: [ALL]
+    read_only: true
+    tmpfs:
+      - /tmp:size=64m
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:8080/healthz || exit 1"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+    logging:
+      driver: json-file
+      options: { max-size: "10m", max-file: "3" }
+
+networks:
+  cctv:
+    name: home-cctv-center
+    driver: bridge
+
+x-casaos:
+  architectures: [amd64]
+  main: frontend
+  author: mentionabbe-wq
+  developer: mentionabbe-wq
+  category: Utilities
+  icon: https://raw.githubusercontent.com/mentionabbe-wq/home-cctv-center/main/frontend/public/icon-512.png
+  title:
+    en_us: Home CCTV Center
+  tagline:
+    en_us: NVR rumah — live, rekaman 24/7, deteksi AI
+  description:
+    en_us: >-
+      NVR pintar berbasis Frigate + go2rtc. Live view, rekaman 24/7 dengan
+      playback, deteksi orang/kendaraan/hewan (OpenVINO), riwayat event.
+      Login wajib; akses jarak jauh hanya lewat Tailscale.
+  port_map: "8099"
+  scheme: http
+  index: /

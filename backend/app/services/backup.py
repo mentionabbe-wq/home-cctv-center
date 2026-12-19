@@ -52,6 +52,10 @@ def create_backup(settings: Settings, kind: str = "manual") -> Path:
                     tar.add(snap, arcname="cctv.db")
                 if settings.frigate_config_path.exists():
                     tar.add(settings.frigate_config_path, arcname="frigate-config.yml")
+                secrets_file = settings.data_dir / "secrets.json"
+                if secrets_file.exists():
+                    # Kunci enkripsi password kamera (instalasi tanpa .env).
+                    tar.add(secrets_file, arcname="secrets.json")
                 info = f"created={stamp}\nkind={kind}\nsource=backend\n".encode()
                 ti = tarfile.TarInfo("BACKUP_INFO")
                 ti.size = len(info)

@@ -53,6 +53,11 @@ if [[ -f "$appdata/frigate/config.yml" ]]; then
   ok "Config Frigate disalin"
 fi
 
+if [[ -f "$appdata/backend/secrets.json" ]]; then
+  cp "$appdata/backend/secrets.json" "$work/secrets.json"
+  ok "Kunci rahasia otomatis disalin"
+fi
+
 cp "$ENV_FILE" "$work/env"
 printf 'created=%s\nhost=%s\n' "$stamp" "$(hostname)" > "$work/BACKUP_INFO"
 
