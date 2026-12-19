@@ -111,12 +111,14 @@ lalu buka `https://localhost:8971`.
 
 ### CasaOS
 
-Dua cara:
+**Panduan langkah demi langkah dari laptop sampai iPhone:
+[docs/INSTALL-CASAOS.md](docs/INSTALL-CASAOS.md).**
 
-1. **Disarankan:** jalankan perintah di atas lewat terminal CasaOS/SSH.
-   Container tetap tampil & bisa dikelola di dashboard CasaOS.
-2. *Custom Install* → impor `docker-compose.yml`. CasaOS tidak membaca `.env`
-   dan tidak membangun image lokal dengan baik, jadi cara 1 lebih andal.
+- Jalankan perintah di atas lewat SSH. Container tampil di dashboard CasaOS,
+  tetapi kelola hanya lewat `docker compose`/skrip — jangan Uninstall/Update
+  dari UI CasaOS.
+- *Custom Install* (impor `docker-compose.yml`) TIDAK disarankan: CasaOS tidak
+  membaca `.env` dan tidak membangun image lokal dengan baik.
 
 Folder data mengikuti konvensi CasaOS: `/DATA/AppData/home-cctv-center`.
 
