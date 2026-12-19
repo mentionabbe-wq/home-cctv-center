@@ -79,7 +79,7 @@ async def motion(
     conn: sqlite3.Connection = Depends(get_db),
 ) -> list[dict]:
     if before <= after or before - after > MAX_WINDOW:
-        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, "Rentang waktu maksimal 1 hari")
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "Rentang waktu maksimal 1 hari")
     slug = _camera_slug(conn, camera_id)
     try:
         raw = await request.app.state.frigate.recordings(slug, after, before)

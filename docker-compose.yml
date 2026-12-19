@@ -119,6 +119,9 @@ services:
       - ${RECORDINGS_DIR}:/recordings:ro
     networks: [cctv]
     mem_limit: 512m
+    # Proses non-root tanpa capability Linux apa pun.
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: [ALL]
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8000/api/health', timeout=5).status == 200 else 1)"]
       interval: 30s
@@ -141,6 +144,12 @@ services:
       - "${APP_BIND:-0.0.0.0}:${APP_PORT:-8080}:8080"
     networks: [cctv]
     mem_limit: 128m
+    # nginx non-root, filesystem read-only; hanya /tmp (pid & buffer) yang bisa ditulis.
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: [ALL]
+    read_only: true
+    tmpfs:
+      - /tmp:size=64m
     healthcheck:
       test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:8080/healthz || exit 1"]
       interval: 30s

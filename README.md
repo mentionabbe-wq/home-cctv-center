@@ -6,10 +6,11 @@ kendaraan, hewan). Dibangun di atas **Frigate** (dengan **go2rtc** bawaan dan
 FFmpeg), backend **FastAPI**, dan frontend **React + TypeScript + Tailwind**.
 Akses jarak jauh hanya lewat **Tailscale**.
 
-> Status: **Fase 5** — dashboard live, wizard kamera, pengguna/audit/backup,
-> rekaman 24/7 dengan playback, manajemen storage, serta deteksi AI per kamera
-> (orang/kendaraan/hewan, OpenVINO) dengan riwayat event, snapshot, dan periode
-> gerakan. Lihat [Peta jalan](#peta-jalan).
+> Status: **Fase 6 (semua fase selesai)** — dashboard live, wizard kamera,
+> rekaman 24/7 + playback, manajemen storage, deteksi AI per kamera dengan
+> riwayat event, aplikasi iPhone (Home Screen), akses jarak jauh lewat
+> Tailscale, dan pengujian keamanan. Lihat [Peta jalan](#peta-jalan) dan
+> [Daftar verifikasi di server](#verifikasi-di-server).
 
 ## Arsitektur
 
@@ -207,10 +208,36 @@ Folder data mengikuti konvensi CasaOS: `/DATA/AppData/home-cctv-center`.
   kamera online/offline — tanpa password.
 - Live stream hanya via proxy nginx yang memverifikasi sesi ke backend untuk
   setiap koneksi; endpoint go2rtc yang memuat URL kamera tidak pernah di-proxy.
-- Tidak ada port kamera/RTSP/API internal yang dipublikasikan.
+- Tidak ada port kamera/RTSP/API internal yang dipublikasikan. Container
+  backend & frontend berjalan non-root, tanpa capability Linux,
+  `no-new-privileges`; filesystem frontend read-only.
+- **Perangkat yang sedang login** (Settings): lihat semua sesi akun Anda dan
+  keluarkan perangkat lain, mis. bila HP hilang. Login ulang di browser yang
+  sama otomatis mencabut sesi lamanya.
+- **Pemeriksaan keamanan** (Settings, admin): jalur akses saat ini (LAN /
+  Tailscale / Tailscale HTTPS), cookie Secure, password awal, jumlah admin,
+  login gagal 24 jam, umur backup.
+- Di server: `scripts/security-check.sh` (hanya membaca) memeriksa izin `.env`,
+  port yang terbuka di host, respons tanpa login, header keamanan, dan
+  Tailscale Funnel. Jalankan setelah instalasi & setiap update.
+- Pengujian otomatis: `backend/tests/test_security.py` mengambil daftar endpoint
+  langsung dari aplikasi dan memastikan setiap endpoint butuh login, setiap
+  perubahan butuh header CSRF, peran viewer tidak bisa mengubah apa pun, dan
+  password/URL kamera tidak pernah muncul di respons mana pun. Audit dependensi:
+  `pip-audit -r requirements.txt` dan `npm audit` (keduanya bersih per Fase 6).
 - Akses jarak jauh: [docs/REMOTE-ACCESS.md](docs/REMOTE-ACCESS.md) (Tailscale).
 - Kamera: [docs/CAMERAS.md](docs/CAMERAS.md) — isolasi kamera di VLAN/SSID
   terpisah sangat disarankan.
+
+## iPhone & HP
+
+- Safari → buka dashboard → tombol Bagikan → **Add to Home Screen**. Aplikasi
+  terbuka layar penuh tanpa bilah Safari, dengan ikon sendiri.
+- Di HP ada **tab bawah** (Beranda, Live, Playback, Event, Menu) agar bisa
+  dipakai satu tangan; tata letak mengikuti notch/home indicator iPhone.
+- Untuk akses dari luar rumah, ikuti [docs/REMOTE-ACCESS.md](docs/REMOTE-ACCESS.md)
+  (Tailscale + HTTPS). HTTPS disarankan agar Add to Home Screen, layar penuh,
+  dan cookie `Secure` bekerja penuh.
 
 ## Live view
 
@@ -262,6 +289,7 @@ cd backend
 python -m venv .venv && . .venv/bin/activate
 pip install -r requirements-dev.txt
 pytest
+pip-audit -r requirements.txt   # cek kerentanan dependensi
 
 # Frontend (Node 22+)
 cd frontend
@@ -293,4 +321,24 @@ docker-compose.yml, docker-compose.igpu.yml, .env.example
 | 3 | Dashboard React: grid live 1/2/4, fullscreen, status kamera, monitoring, UI kelola kamera + wizard, UI pengguna & audit | ✅ |
 | 4 | Rekaman 24/7, playback (kalender/timeline), retensi 7 hari, manajemen storage | ✅ |
 | 5 | Deteksi gerak & AI (OpenVINO), toggle AI, riwayat event & snapshot | ✅ |
-| 6 | Polish mobile/iPhone, akses jarak jauh, pengujian keamanan | ⏳ |
+| 6 | Polish mobile/iPhone, akses jarak jauh, pengujian keamanan | ✅ |
+
+## Verifikasi di server
+
+Semua fase sudah diuji sejauh mungkin tanpa Docker (pytest, build frontend, uji
+browser dengan Frigate tiruan). Hal berikut HANYA bisa dipastikan di server
+Linux dengan kamera asli — cek satu per satu setelah instalasi:
+
+1. `docker compose up -d --build` berhasil; semua container `healthy`
+   (termasuk frontend dengan filesystem read-only).
+2. Frigate 0.18 menerima config yang ditulis aplikasi (log `cctv-frigate`
+   tanpa error), termasuk path model OpenVINO.
+3. Wizard kamera: Tapo (RTSP `/stream1` & `/stream2`, atau protokol `tapo://`)
+   dan Bardi (RTSP bila ada, atau Tuya) lulus uji lalu aktif.
+4. Live view MSE berjalan di Chrome dan Safari iPhone (lewat LAN & Tailscale).
+5. Rekaman 24/7 muncul di Playback; unduh klip & snapshot berhasil.
+6. Deteksi: event orang/kendaraan muncul di Security Events dengan thumbnail.
+7. Retensi: setelah 8 hari, rekaman tertua (> 7 hari) terhapus otomatis.
+8. `scripts/security-check.sh` tanpa temuan GAGAL.
+9. Dari jaringan seluler (Tailscale mati), `http://<IP-publik>:8080` TIDAK
+   bisa dibuka.

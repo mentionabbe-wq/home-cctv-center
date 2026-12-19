@@ -14,6 +14,7 @@ from app.services import audit
 from app.services import backup as backup_service
 from app.services import cameras as camera_service
 from app.services import frigate_stats
+from app.services import security_check
 from app.services.auth import CurrentUser
 from app.services.storage import disk_usage
 
@@ -91,6 +92,16 @@ async def frigate_summary(
     except Exception:  # noqa: BLE001 — Frigate mati/restart
         return {"reachable": False}
     return {"reachable": True, **frigate_stats.summarize(stats, slugs)}
+
+
+@router.get("/security")
+def security_status(
+    request: Request,
+    _: CurrentUser = Depends(require_admin),
+    conn: sqlite3.Connection = Depends(get_db),
+) -> dict:
+    return security_check.run(conn, request.app.state.settings, request.headers.get("host"),
+                              client_ip(request))
 
 
 @router.get("/backups")

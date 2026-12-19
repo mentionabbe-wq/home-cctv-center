@@ -4,7 +4,7 @@ import { formatBytes, formatDateTime, relativeTime } from "../components/format"
 import { StatusBadge } from "../components/StatusBadge";
 import { Alert, Button, Field, inputClass } from "../components/ui";
 import { useAuth } from "../hooks/useAuth";
-import { api, type AuditEntry, type Backup, type Role, type User } from "../services/api";
+import { api, type AuditEntry, type Backup, type Role, type SecurityStatus, type SessionInfo, type User } from "../services/api";
 
 const ROLE_LABEL: Record<Role, string> = { admin: "Admin", operator: "Operator", viewer: "Viewer" };
 const ROLE_HINT: Record<Role, string> = {
@@ -215,6 +215,112 @@ function AuditSection() {
 }
 
 // ---------------------------------------------------------------- Backup
+/** Ringkas user-agent jadi "Safari · iPhone" dsb. */
+function deviceName(ua: string): string {
+  const os = /iPhone/.test(ua) ? "iPhone" : /iPad/.test(ua) ? "iPad" : /Android/.test(ua) ? "Android"
+    : /Windows/.test(ua) ? "Windows" : /Mac OS X/.test(ua) ? "Mac" : /Linux/.test(ua) ? "Linux" : "Perangkat";
+  const browser = /Edg\//.test(ua) ? "Edge" : /CriOS|Chrome\//.test(ua) ? "Chrome" : /FxiOS|Firefox\//.test(ua) ? "Firefox"
+    : /Safari\//.test(ua) ? "Safari" : "Browser";
+  return `${browser} · ${os}`;
+}
+
+function SessionsSection() {
+  const [items, setItems] = useState<SessionInfo[] | null>(null);
+  const [msg, setMsg] = useState<{ tone: "error" | "success"; text: string } | null>(null);
+  const load = useCallback(() => {
+    api.sessions().then(setItems).catch((e) => setMsg({ tone: "error", text: errMsg(e) }));
+  }, []);
+  useEffect(load, [load]);
+  const others = (items ?? []).filter((s) => !s.current).length;
+
+  return (
+    <Section
+      title="Perangkat yang sedang login"
+      action={others > 0 && (
+        <Button variant="secondary" onClick={() => {
+          if (!window.confirm(`Keluarkan ${others} perangkat lain dari akun ini?`)) return;
+          api.revokeOtherSessions()
+            .then(() => { setMsg({ tone: "success", text: "Perangkat lain sudah dikeluarkan." }); load(); })
+            .catch((e) => setMsg({ tone: "error", text: errMsg(e) }));
+        }}>
+          Keluarkan perangkat lain
+        </Button>
+      )}
+    >
+      <p className="mb-3 text-xs text-muted">HP hilang atau lupa logout di perangkat lain? Keluarkan dari sini.</p>
+      {msg && <Alert tone={msg.tone}>{msg.text}</Alert>}
+      <ul className="divide-y divide-line">
+        {(items ?? []).map((s) => (
+          <li key={s.id} className="flex items-center justify-between gap-3 py-2 text-sm">
+            <span className="min-w-0">
+              <span className="text-slate-200">{deviceName(s.user_agent)}</span>
+              {s.current && <span className="ml-2 rounded bg-primary/20 px-1.5 py-0.5 text-[11px] text-blue-200">perangkat ini</span>}
+              <span className="block text-xs text-muted">
+                aktif {relativeTime(s.last_seen_at)}{s.ip_address ? ` · ${s.ip_address}` : ""} · login {formatDateTime(s.created_at)}
+              </span>
+            </span>
+            {!s.current && (
+              <button className="shrink-0 text-sm text-offline hover:underline" onClick={() => {
+                api.revokeSession(s.id).then(load).catch((e) => setMsg({ tone: "error", text: errMsg(e) }));
+              }}>
+                Keluarkan
+              </button>
+            )}
+          </li>
+        ))}
+      </ul>
+    </Section>
+  );
+}
+
+const ACCESS_LABEL: Record<SecurityStatus["access_path"], string> = {
+  tailscale_https: "Tailscale + HTTPS (tailscale serve)",
+  tailscale: "Tailscale (tanpa HTTPS)",
+  lan: "Jaringan rumah (LAN)",
+  unknown: "Tidak diketahui",
+};
+const LEVEL_STYLE = {
+  ok: { dot: "bg-online", label: "Aman" },
+  warn: { dot: "bg-warning", label: "Perlu tindakan" },
+  info: { dot: "bg-slate-400", label: "Info" },
+} as const;
+
+function SecuritySection() {
+  const [data, setData] = useState<SecurityStatus | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  useEffect(() => {
+    api.securityStatus().then(setData).catch((e) => setError(errMsg(e)));
+  }, []);
+  return (
+    <Section title="Pemeriksaan keamanan">
+      {error && <Alert tone="error">{error}</Alert>}
+      {data && (
+        <>
+          <p className="mb-3 text-sm text-slate-300">
+            Akses saat ini: <span className="font-medium text-white">{ACCESS_LABEL[data.access_path]}</span>
+          </p>
+          <ul className="space-y-2.5">
+            {data.checks.map((c) => (
+              <li key={c.id} className="flex gap-2.5 text-sm">
+                <span className={`mt-1.5 h-2 w-2 shrink-0 rounded-full ${LEVEL_STYLE[c.level].dot}`}
+                  aria-label={LEVEL_STYLE[c.level].label} />
+                <span>
+                  <span className="text-slate-200">{c.title}</span>
+                  <span className="block text-xs text-muted">{c.detail}</span>
+                </span>
+              </li>
+            ))}
+          </ul>
+          <p className="mt-3 text-xs text-muted">
+            Port terbuka, izin file .env dan Tailscale Funnel diperiksa di server dengan
+            <code className="mx-1 rounded bg-navy-900 px-1">scripts/security-check.sh</code>.
+          </p>
+        </>
+      )}
+    </Section>
+  );
+}
+
 function BackupSection() {
   const [items, setItems] = useState<Backup[] | null>(null);
   const [busy, setBusy] = useState(false);
@@ -273,8 +379,10 @@ export function SettingsPage() {
           </Link>
         </div>
       </Section>
+      <SessionsSection />
       {user.role === "admin" ? (
         <>
+          <SecuritySection />
           <UsersSection me={user.id} />
           <BackupSection />
           <AuditSection />

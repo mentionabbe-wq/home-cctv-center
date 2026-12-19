@@ -58,7 +58,7 @@ def create_user(
 ) -> UserOut:
     problems = password_problems(body.password, body.username)
     if problems:
-        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, "Password " + ", ".join(problems))
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "Password " + ", ".join(problems))
     try:
         cur = conn.execute(
             "INSERT INTO users (username, password_hash, role, must_change_password)"
@@ -113,7 +113,7 @@ def reset_password(
     row = _get_user(conn, user_id)
     problems = password_problems(body.new_password, row["username"])
     if problems:
-        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, "Password " + ", ".join(problems))
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "Password " + ", ".join(problems))
     with database.transaction(conn):
         conn.execute(
             "UPDATE users SET password_hash = ?, must_change_password = 1, failed_logins = 0,"

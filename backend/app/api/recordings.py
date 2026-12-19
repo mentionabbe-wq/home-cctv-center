@@ -56,7 +56,7 @@ async def segments(
     conn: sqlite3.Connection = Depends(get_db),
 ) -> list[dict]:
     if before <= after or before - after > MAX_SEGMENT_WINDOW:
-        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, "Rentang waktu maksimal 1 hari")
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "Rentang waktu maksimal 1 hari")
     row = _camera(conn, camera_id)
     try:
         raw = await request.app.state.frigate.recordings(row["slug"], after, before)
@@ -128,7 +128,7 @@ async def download_clip(
 ) -> StreamingResponse:
     """Unduh potongan rekaman MP4 (maks 30 menit), dipotong Frigate tanpa transcoding."""
     if end <= start or end - start > MAX_CLIP_SECONDS:
-        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, "Durasi unduhan 1 detik sampai 30 menit")
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "Durasi unduhan 1 detik sampai 30 menit")
     row = _camera(conn, camera_id)
     frigate = request.app.state.frigate
     ctx = frigate.stream_clip(row["slug"], start, end)

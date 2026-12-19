@@ -299,6 +299,27 @@ export interface MotionPeriod {
   objects: number;
 }
 
+export interface SessionInfo {
+  id: string;
+  created_at: string;
+  last_seen_at: string;
+  ip_address: string | null;
+  user_agent: string;
+  current: boolean;
+}
+
+export interface SecurityCheck {
+  id: string;
+  level: "ok" | "warn" | "info";
+  title: string;
+  detail: string;
+}
+
+export interface SecurityStatus {
+  access_path: "tailscale_https" | "tailscale" | "lan" | "unknown";
+  checks: SecurityCheck[];
+}
+
 const patch = <T>(path: string, body: unknown) =>
   request<T>(path, { method: "PATCH", body: JSON.stringify(body) });
 const del = (path: string) => request<void>(path, { method: "DELETE" });
@@ -311,6 +332,10 @@ export const api = {
   changePassword: (current_password: string, new_password: string) =>
     post<void>("/api/auth/change-password", { current_password, new_password }),
 
+  sessions: () => request<SessionInfo[]>("/api/auth/sessions"),
+  revokeSession: (id: string) => del(`/api/auth/sessions/${id}`),
+  revokeOtherSessions: () => post<void>("/api/auth/sessions/revoke-others"),
+  securityStatus: () => request<SecurityStatus>("/api/system/security"),
   cameras: () => request<Camera[]>("/api/cameras"),
   camera: (id: number) => request<Camera>(`/api/cameras/${id}`),
   createCamera: (body: CameraInput) => post<Camera>("/api/cameras", body),

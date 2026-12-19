@@ -13,12 +13,13 @@ from urllib.parse import parse_qs, urlsplit
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 
-from app.core import database
+from app.core import database, security
 from app.core.config import Settings
 from app.core.deps import (
     SESSION_COOKIE,
     client_ip,
     csrf_protect,
+    current_user,
     current_user_allow_password_change,
     get_db,
     get_settings_dep,
@@ -63,6 +64,11 @@ def login(
             status.HTTP_423_LOCKED if exc.locked else status.HTTP_401_UNAUTHORIZED, str(exc)
         ) from None
 
+    # Sesi lama dari browser yang sama (cookie yang akan ditimpa) langsung dicabut,
+    # supaya tidak ada sesi yatim yang tetap berlaku sampai kedaluwarsa.
+    old = request.cookies.get(SESSION_COOKIE)
+    if old:
+        auth_service.revoke_session(conn, security.token_hash(old))
     token = auth_service.create_session(
         conn, row["id"], settings.session_ttl_minutes, ip, request.headers.get("user-agent")
     )
@@ -115,7 +121,7 @@ def change_password(
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "Password baru harus berbeda")
     problems = password_problems(body.new_password, user.username)
     if problems:
-        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY,
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT,
                             "Password baru " + ", ".join(problems))
     with database.transaction(conn):
         auth_service.change_password(conn, user.id, body.new_password)
@@ -176,4 +182,45 @@ def verify_vod_access(
     row = conn.execute("SELECT status FROM cameras WHERE slug = ?", (slug,)).fetchone()
     if row is None or row["status"] not in ("active", "disabled"):
         return Response(status_code=status.HTTP_403_FORBIDDEN)
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+_SESSION_ID_RE = re.compile(r"^[0-9a-f]{16}$")
+
+
+@router.get("/sessions")
+def my_sessions(
+    user: CurrentUser = Depends(current_user),
+    conn: sqlite3.Connection = Depends(get_db),
+) -> list[dict]:
+    """Perangkat yang sedang login dengan akun ini."""
+    return auth_service.list_user_sessions(conn, user.id, user.session_hash)
+
+
+@router.delete("/sessions/{session_id}", status_code=status.HTTP_204_NO_CONTENT)
+def revoke_my_session(
+    session_id: str,
+    request: Request,
+    user: CurrentUser = Depends(current_user),
+    conn: sqlite3.Connection = Depends(get_db),
+) -> Response:
+    if not _SESSION_ID_RE.match(session_id) or user.session_hash.startswith(session_id):
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "Gunakan tombol Keluar untuk sesi ini")
+    if not auth_service.revoke_user_session_by_id(conn, user.id, session_id):
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Sesi tidak ditemukan")
+    audit.record(conn, "auth.session_revoke", user_id=user.id, username=user.username,
+                 target=session_id, ip=client_ip(request))
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+@router.post("/sessions/revoke-others", status_code=status.HTTP_204_NO_CONTENT)
+def revoke_other_sessions(
+    request: Request,
+    user: CurrentUser = Depends(current_user),
+    conn: sqlite3.Connection = Depends(get_db),
+) -> Response:
+    """Keluarkan semua perangkat lain (mis. HP hilang)."""
+    auth_service.revoke_user_sessions(conn, user.id, except_hash=user.session_hash)
+    audit.record(conn, "auth.session_revoke", user_id=user.id, username=user.username,
+                 target="others", ip=client_ip(request))
     return Response(status_code=status.HTTP_204_NO_CONTENT)

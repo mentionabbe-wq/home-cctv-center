@@ -120,7 +120,7 @@ async def update_camera(
             conn, request.app.state.cipher, camera_id, body
         )
     except ValueError as exc:
-        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, str(exc)) from None
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, str(exc)) from None
 
     result: ApplyResult | None = None
     frigate_relevant = (changed & {"record_enabled", "detect_enabled", "detect_objects", "name"}

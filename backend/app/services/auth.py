@@ -164,3 +164,29 @@ def bootstrap_admin(conn: sqlite3.Connection, username: str, password: str) -> b
     )
     log.warning("Akun admin awal '%s' dibuat. Wajib ganti password saat login pertama.", username)
     return True
+
+
+def list_user_sessions(conn: sqlite3.Connection, user_id: int, current_hash: str) -> list[dict]:
+    """Sesi aktif milik pengguna. `id` = 16 karakter awal hash token (bukan token)."""
+    rows = conn.execute(
+        "SELECT token_hash, created_at, last_seen_at, expires_at, ip_address, user_agent"
+        " FROM sessions WHERE user_id = ? AND revoked = 0 AND expires_at > ?"
+        " ORDER BY last_seen_at DESC",
+        (user_id, now_iso()),
+    ).fetchall()
+    return [{
+        "id": r["token_hash"][:16],
+        "created_at": r["created_at"],
+        "last_seen_at": r["last_seen_at"],
+        "ip_address": r["ip_address"],
+        "user_agent": r["user_agent"] or "",
+        "current": r["token_hash"] == current_hash,
+    } for r in rows]
+
+
+def revoke_user_session_by_id(conn: sqlite3.Connection, user_id: int, session_id: str) -> bool:
+    cur = conn.execute(
+        "UPDATE sessions SET revoked = 1 WHERE user_id = ? AND substr(token_hash, 1, 16) = ? AND revoked = 0",
+        (user_id, session_id),
+    )
+    return cur.rowcount > 0

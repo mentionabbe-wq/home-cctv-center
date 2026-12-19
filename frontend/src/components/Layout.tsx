@@ -58,12 +58,42 @@ function UserBox() {
   );
 }
 
+/** Tab bawah di HP: halaman yang paling sering dibuka + tombol menu. */
+const TAB_PATHS = ["/", "/live", "/playback", "/events"];
+const TAB_SHORT: Record<string, string> = { "/": "Beranda", "/live": "Live", "/playback": "Playback", "/events": "Event" };
+
+function BottomTabs({ onMenu }: { onMenu: () => void }) {
+  return (
+    <nav aria-label="Navigasi cepat"
+      className="fixed inset-x-0 bottom-0 z-30 flex border-t border-line bg-navy-950/95 pb-[env(safe-area-inset-bottom)] backdrop-blur lg:hidden">
+      {NAV_ITEMS.filter((i) => TAB_PATHS.includes(i.to)).map((item) => (
+        <NavLink key={item.to} to={item.to} end={item.to === "/"}
+          className={({ isActive }) =>
+            `flex min-h-14 flex-1 flex-col items-center justify-center gap-0.5 text-[11px] ${
+              isActive ? "text-primary" : "text-slate-400"
+            }`
+          }>
+          <Icon path={item.icon} className="h-5 w-5" />
+          {TAB_SHORT[item.to]}
+        </NavLink>
+      ))}
+      <button onClick={onMenu} aria-label="Menu lainnya"
+        className="flex min-h-14 flex-1 flex-col items-center justify-center gap-0.5 text-[11px] text-slate-400">
+        <Icon path="M4 6h16M4 12h16M4 18h16" className="h-5 w-5" />
+        Menu
+      </button>
+    </nav>
+  );
+}
+
 export function Layout() {
   const [open, setOpen] = useState(false);
   const location = useLocation();
   const current = NAV_ITEMS.find((i) =>
     i.to === "/" ? location.pathname === "/" : location.pathname.startsWith(i.to),
   );
+
+  useEffect(() => setOpen(false), [location.pathname]);
 
   useEffect(() => {
     document.title = current ? `${current.label} · Home CCTV Center` : "Home CCTV Center";
@@ -101,9 +131,10 @@ export function Layout() {
           </button>
           <h1 className="text-lg font-semibold text-white">{current?.label ?? "Home CCTV Center"}</h1>
         </header>
-        <main className="flex-1 overflow-y-auto px-4 py-5 pb-[calc(env(safe-area-inset-bottom)+1.25rem)] lg:px-6">
+        <main className="flex-1 overflow-y-auto px-4 py-5 pb-[calc(env(safe-area-inset-bottom)+5rem)] lg:px-6 lg:pb-5">
           <Outlet />
         </main>
+        <BottomTabs onMenu={() => setOpen(true)} />
       </div>
     </div>
   );
